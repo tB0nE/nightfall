@@ -10,6 +10,10 @@
 namespace godot {
 
 namespace {
+int64_t steady_ns() {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 using AHardwareBufferGetIdFn = int (*)(const AHardwareBuffer *, uint64_t *);
 
 AHardwareBufferGetIdFn get_hardware_buffer_id_fn() {
@@ -34,6 +38,12 @@ void AndroidMediaCodec::_reset_event_state() {
     std::lock_guard<std::mutex> lock(event_mutex_);
     available_input_indices_.clear();
     available_output_events_.clear();
+    display_queue_.reset(frame_rate_);
+    display_selected_.reset(); display_discarded_.clear();
+    display_pacing_enabled_=false;
+    display_xr_clock_=false;
+    if(timing_trace_) timing_trace_->surface_frames.reset();
+    presentation_gate_.configure(false,steady_ns());
     pending_output_ = OutputEvent{};
     pending_output_valid_ = false;
     image_event_generation_ = 0;
@@ -46,6 +56,7 @@ bool AndroidMediaCodec::init(const char *mime, int width, int height, int frame_
                              EventNotifier event_notifier) {
     shutdown();
 
+    frame_rate_=frame_rate>0 ? frame_rate : 60;
     width_.store(width);
     height_.store(height);
     reader_outputs_rgba_ = cpu_readback;
@@ -227,6 +238,7 @@ void AndroidMediaCodec::shutdown() {
         std::lock_guard<std::mutex> lock(event_mutex_);
         stopping_ = true;
     }
+    configure_display_pacing(false);
     event_cv_.notify_all();
     _notify_event();
 
@@ -321,9 +333,14 @@ void AndroidMediaCodec::_on_async_output_available(AMediaCodec *, void *userdata
         OutputEvent event;
         event.index = (size_t)index;
         event.info = *info;
+        event.ready_ns = steady_ns();
+        if(self->timing_trace_) self->timing_trace_->record(FrameTimingTrace::OutputAvailable,info->presentationTimeUs*1000);
         event.width = self->width_.load();
         event.height = self->height_.load();
-        self->available_output_events_.push_back(event);
+        if(self->display_pacing_enabled_ && !(event.info.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM)) {
+            auto discarded=self->display_queue_.push(event);
+            if(discarded) self->display_discarded_.push_back(*discarded);
+        } else self->available_output_events_.push_back(event);
     }
     self->_notify_event();
 }
@@ -456,6 +473,134 @@ AndroidMediaCodec::FeedResult AndroidMediaCodec::feed_packet(
     return FeedResult::QUEUED;
 }
 
+bool AndroidMediaCodec::configure_presentation_gate(bool enabled) {
+    if (enabled && !external_surface_output_) return false;
+    {
+        std::lock_guard<std::mutex> lock(event_mutex_);
+        if(enabled && display_pacing_enabled_) return false;
+        presentation_gate_.configure(enabled,steady_ns());
+    }
+    _notify_event();
+    return true;
+}
+
+void AndroidMediaCodec::_disable_display_pacing_locked() {
+    display_pacing_enabled_=false;
+    display_xr_clock_=false;
+    if(display_selected_) {
+        available_output_events_.push_front(*display_selected_);
+        display_selected_.reset();
+    }
+    auto queued=display_queue_.drain();
+    for(auto &event:queued) available_output_events_.push_back(event);
+}
+
+bool AndroidMediaCodec::is_display_pacing_active() {
+    std::lock_guard<std::mutex> lock(event_mutex_);
+    return display_pacing_enabled_;
+}
+
+int AndroidMediaCodec::get_display_pacing_clock() {
+    std::lock_guard<std::mutex> lock(event_mutex_);
+    return display_pacing_enabled_ ? (display_xr_clock_ ? 1 : 0) : -1;
+}
+
+void AndroidMediaCodec::tick_xr_pacing() {
+    bool notify=false;
+    {
+        std::lock_guard<std::mutex> lock(event_mutex_);
+        if(!started_.load() || stopping_ || !display_pacing_enabled_ || !display_xr_clock_) return;
+        const auto now=steady_ns();
+        last_display_tick_ns_=now;
+        if(timing_trace_) timing_trace_->record(FrameTimingTrace::XrPacingTick,now);
+        if(!display_selected_) {
+            // Exactly one call per owning XR Surface poll. Do not apply the
+            // Choreographer duplicate-vsync guard to genuine short XR frames.
+            display_selected_=display_queue_.on_frame(now,true);
+            if(display_selected_) {display_selected_->surface_time_ns=now;notify=true;}
+        } else if(timing_trace_) timing_trace_->record(FrameTimingTrace::DisplayWorkerBusy,1);
+    }
+    if(notify) _notify_event();
+}
+
+int AndroidMediaCodec::get_display_pacing_capacity() {
+    std::lock_guard<std::mutex> lock(event_mutex_);
+    return display_pacing_enabled_ ? display_queue_.capacity() : 0;
+}
+
+bool AndroidMediaCodec::configure_display_pacing(bool enabled, int queue_capacity, bool xr_clock) {
+    if(queue_capacity != 1 && queue_capacity != 2) return false;
+    std::lock_guard<std::mutex> control(display_control_mutex_);
+    {
+        std::lock_guard<std::mutex> lock(event_mutex_);
+        if(enabled && (!started_.load() || stopping_ || !external_surface_output_ || presentation_gate_.enabled())) return false;
+        _disable_display_pacing_locked();
+    }
+    // Never join a callback Looper while holding the codec event mutex.
+    display_pacer_.stop();
+    if(!enabled) { _notify_event(); return true; }
+    auto weak=weak_from_this();
+    if(weak.expired()) return false;
+    {
+        std::lock_guard<std::mutex> lock(event_mutex_);
+        if(!started_.load() || stopping_) return false;
+        display_queue_.reset(frame_rate_, queue_capacity);
+        for(auto &event:available_output_events_) {
+            auto dropped=display_queue_.push(event);
+            if(dropped) display_discarded_.push_back(*dropped);
+        }
+        available_output_events_.clear();
+        display_pacing_enabled_=true;
+        display_xr_clock_=xr_clock;
+        display_start_ns_=steady_ns(); last_display_tick_ns_=0;
+        if(timing_trace_) timing_trace_->surface_frames.enable();
+    }
+    const bool ready=display_pacer_.start([weak](int64_t frame_time) {
+        if(auto codec=weak.lock()) codec->_display_tick(frame_time);
+    });
+    if(!ready) {
+        std::lock_guard<std::mutex> lock(event_mutex_);
+        _disable_display_pacing_locked();
+    }
+    _notify_event();
+    return ready;
+}
+
+void AndroidMediaCodec::_display_tick(int64_t frame_time) {
+    bool notify=false;
+    {
+        std::lock_guard<std::mutex> lock(event_mutex_);
+        if(!started_.load() || stopping_ || !display_pacing_enabled_) return;
+        const auto now=steady_ns();
+        if(frame_time>0 && display_xr_clock_) {
+            if(timing_trace_) timing_trace_->record(FrameTimingTrace::DisplayCallback,frame_time);
+            return; // Handler remains a watchdog; XR poll owns queue selection.
+        }
+        if(frame_time>0) {
+            last_display_tick_ns_=now;
+            if(timing_trace_) timing_trace_->record(FrameTimingTrace::DisplayCallback,frame_time);
+            if(!display_selected_) {
+                display_selected_=display_queue_.on_frame(frame_time);
+                if(display_selected_) { display_selected_->surface_time_ns=frame_time; notify=true; }
+            } else if(timing_trace_) timing_trace_->record(FrameTimingTrace::DisplayWorkerBusy,1);
+        } else if((last_display_tick_ns_ && now-last_display_tick_ns_>3*(1000000000LL/frame_rate_)) ||
+                  (!last_display_tick_ns_ && now-display_start_ns_>500000000)) {
+            // Handler heartbeat continues even if vsync stops during a pause.
+            _disable_display_pacing_locked(); notify=true;
+            if(timing_trace_) timing_trace_->record(FrameTimingTrace::DisplayPacingFallback,1);
+        }
+    }
+    if(notify) _notify_event();
+}
+
+void AndroidMediaCodec::tick_presentation_gate(int64_t target, int64_t period) {
+    {
+        std::lock_guard<std::mutex> lock(event_mutex_);
+        presentation_gate_.tick(target,period,steady_ns());
+    }
+    _notify_event();
+}
+
 bool AndroidMediaCodec::dequeue_frame(NativeDecodedFrame &out_frame,
                                        int64_t timeout_us) {
     if (!started_.load() || !codec_ || (!reader_ && !external_surface_output_)) return false;
@@ -465,6 +610,19 @@ bool AndroidMediaCodec::dequeue_frame(NativeDecodedFrame &out_frame,
 
     {
         std::unique_lock<std::mutex> lock(event_mutex_);
+        while(!display_discarded_.empty()) {
+            const auto discarded=display_discarded_.front(); display_discarded_.pop_front();
+            lock.unlock();
+            const auto status=AMediaCodec_releaseOutputBuffer(codec_,discarded.index,false);
+            if(timing_trace_) timing_trace_->record(FrameTimingTrace::OutputDiscarded,discarded.info.presentationTimeUs*1000);
+            lock.lock();
+            if(status!=AMEDIA_OK) { async_error_.store(status); return false; }
+        }
+        if(!pending_output_valid_ && display_pacing_enabled_) {
+            if(display_selected_) {
+                pending_output_=*display_selected_; display_selected_.reset(); pending_output_valid_=true;
+            } else if(available_output_events_.empty()) return false;
+        }
         if (!pending_output_valid_) {
             auto ready = [this] {
                 return !available_output_events_.empty() || stopping_ ||
@@ -479,6 +637,27 @@ bool AndroidMediaCodec::dequeue_frame(NativeDecodedFrame &out_frame,
                 available_output_events_.empty()) {
                 return false;
             }
+            while (!available_output_events_.empty()) {
+                const auto &front=available_output_events_.front();
+                const bool gate_was_enabled=presentation_gate_.enabled();
+                // EOS remains an ordinary codec control event.
+                auto decision=(front.info.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM)
+                    ? PresentationGate::Present : presentation_gate_.decide(
+                        available_output_events_.size(),front.ready_ns,steady_ns());
+                if (gate_was_enabled && !presentation_gate_.enabled() && timing_trace_) {
+                    timing_trace_->record(FrameTimingTrace::PresentationGateFallback,front.info.presentationTimeUs*1000);
+                }
+                if (decision==PresentationGate::Wait) return false;
+                if (decision==PresentationGate::Present) break;
+                const size_t dropped_index=front.index;
+                available_output_events_.pop_front();
+                lock.unlock();
+                // Only the decode consumer releases callback-owned indices.
+                const auto status=AMediaCodec_releaseOutputBuffer(codec_,dropped_index,false);
+                lock.lock();
+                if (status!=AMEDIA_OK) { async_error_.store(status); return false; }
+            }
+            if (available_output_events_.empty()) return false;
             pending_output_ = available_output_events_.front();
             available_output_events_.pop_front();
             pending_output_valid_ = true;
@@ -501,8 +680,18 @@ bool AndroidMediaCodec::dequeue_frame(NativeDecodedFrame &out_frame,
     }
 
     if (!pending_output_.rendered) {
-        media_status_t status = AMediaCodec_releaseOutputBuffer(
-            codec_, pending_output_.index, true);
+        const int64_t media_pts=pending_output_.info.presentationTimeUs*1000;
+        if(timing_trace_) {
+            // Some implementations preserve media PTS on the Surface; accept
+            // that only when it is a verified released output identity.
+            timing_trace_->surface_frames.remember(media_pts,media_pts);
+            if(pending_output_.surface_time_ns) timing_trace_->surface_frames.remember(pending_output_.surface_time_ns,media_pts);
+            if(pending_output_.surface_time_ns) timing_trace_->record(FrameTimingTrace::SurfaceTimestampAssigned,pending_output_.surface_time_ns);
+        }
+        if(timing_trace_) timing_trace_->record(FrameTimingTrace::SurfaceReleased,pending_output_.info.presentationTimeUs*1000);
+        media_status_t status = pending_output_.surface_time_ns
+            ? AMediaCodec_releaseOutputBufferAtTime(codec_,pending_output_.index,pending_output_.surface_time_ns)
+            : AMediaCodec_releaseOutputBuffer(codec_,pending_output_.index,true);
         if (status != AMEDIA_OK) {
             NF_LOGE("AndroidMediaCodec", "releaseOutputBuffer failed: %d", status);
             std::lock_guard<std::mutex> lock(event_mutex_);

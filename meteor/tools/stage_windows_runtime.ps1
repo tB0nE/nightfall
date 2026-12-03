@@ -97,7 +97,7 @@ foreach($component in @(
 CopyRequired "$target\windows-monado-src\LICENSES" (Join-Path $licenses 'Monado')
 CopyRequired "$target\windows-openxr-sample\LICENSES" (Join-Path $licenses 'OpenXR')
 $patches=Join-Path $licenses 'patches';New-Item -ItemType Directory -Force $patches | Out-Null
-foreach($name in 'monado_windows_capture.patch','monado_windows_tracking.patch','monado_windows_controllers.patch','vibepollo_windows_multimonitor.patch') {
+foreach($name in 'monado_windows_capture.patch','monado_windows_tracking.patch','monado_windows_controllers.patch','vibepollo_windows_multimonitor.patch','vibepollo_windows_single_monitor_hdr.patch','vibepollo_failed_start_cleanup.patch') {
     CopyRequired (Join-Path (Split-Path $meteor) "test\$name") $patches
 }
 foreach($port in 'cjson','pthreads','vulkan-loader') {

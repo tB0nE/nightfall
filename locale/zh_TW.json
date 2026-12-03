@@ -276,5 +276,7 @@
 	"Nightfall streams your PC's screens and games from Nightfall Meteor, free for Windows, macOS and Linux.": "Nightfall 透過 Nightfall Meteor 串流你電腦的螢幕和遊戲，Windows、macOS 和 Linux 版皆免費。",
 	"Download it on your PC from:": "在電腦上從以下網址下載：",
 	"Already use Sunshine, Apollo or another Moonlight-compatible host? Nightfall works with it too.": "已經在用 Sunshine、Apollo 或其他相容 Moonlight 的主機？Nightfall 也能搭配使用。",
-	"Find My PC": "尋找我的電腦"
+	"Find My PC": "尋找我的電腦",
+	"Balanced Pacing": "平滑影片",
+	"Smooths frame delivery with extra delay.": "同步影片，稍微增加延遲。"
 }

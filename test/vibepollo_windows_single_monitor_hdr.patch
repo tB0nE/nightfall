@@ -1,0 +1,137 @@
+diff --git a/src/platform/windows/display_base.cpp b/src/platform/windows/display_base.cpp
+index 89920309..26e4e6cc 100644
+--- a/src/platform/windows/display_base.cpp
++++ b/src/platform/windows/display_base.cpp
+@@ -37,6 +37,7 @@ typedef enum _D3DKMT_GPU_PREFERENCE_QUERY_STATE : DWORD {
+ 
+ #include "display.h"
+ #include "display_output_monitor.h"
++#include "single_output_capture_policy.h"
+ #include "src/platform/windows/ipc/display_settings_client.h"
+ #include "game_activity.h"
+ #include "misc.h"
+@@ -111,14 +112,26 @@ namespace platf::dxgi {
+   std::optional<display_plan::plan_t> make_plan(const std::string &requested, int virtual_count, const virtual_display_modes::modes_t &modes) {
+     const auto outputs = attached_outputs();
+     if (!outputs) return std::nullopt;
++    // With no explicit client selection or session-created screens, honour the
++    // host's capture target rather than silently substituting the OS primary.
++    const auto configured = requested.empty() && virtual_count == 0 ? config::get_active_output_name() : std::string {};
++    const auto selected = configured.empty() ? requested : display_device::map_output_name(configured);
++    if (!configured.empty() && (selected.empty() || std::none_of(outputs->begin(), outputs->end(), [&](const auto &o) { return o.identity && o.name == selected; }))) {
++      BOOST_LOG(warning) << "Configured single-output capture target is not attached; refusing to substitute the OS primary";
++      return std::nullopt;
++    }
++    const auto selected_names = split_csv(selected);
+     std::vector<display_plan::physical_t> physical;
+     for (const auto &o : *outputs) {
+-      if (o.is_virtual || !o.identity) continue;
++      // An explicitly selected existing virtual output is a fixed target, not
++      // a request to create a session virtual display.
++      const bool fixed_virtual = virtual_count == 0 && std::find(selected_names.begin(), selected_names.end(), o.name) != selected_names.end();
++      if ((o.is_virtual && !fixed_virtual) || !o.identity) continue;
+       const auto &r = o.rect;
+       physical.push_back({o.name, r.left, r.top, r.right - r.left, r.bottom - r.top, r.left == 0 && r.top == 0});
+     }
+-    const bool virtual_only = requested == capture_outputs::virtual_only_token;
+-    return display_plan::make(physical, virtual_only ? std::vector<std::string> {} : split_csv(requested), virtual_count, virtual_only, modes);
++    const bool virtual_only = selected == capture_outputs::virtual_only_token;
++    return display_plan::make(physical, virtual_only ? std::vector<std::string> {} : selected_names, virtual_count, virtual_only, modes);
+   }
+ 
+   std::optional<display_plan::plan_t> session_plan() {
+@@ -127,7 +140,9 @@ namespace platf::dxgi {
+     const auto outputs = attached_outputs();
+     if (!outputs) return std::nullopt;
+     const auto virtual_count = std::count_if(outputs->begin(), outputs->end(), [](const auto &o) { return o.is_virtual; });
+-    return make_plan(capture_outputs::get(), static_cast<int>(virtual_count));
++    const auto configured = config::get_active_output_name();
++    const auto requested = capture_outputs::get();
++    return make_plan(requested, requested.empty() && !configured.empty() ? 0 : static_cast<int>(virtual_count));
+   }
+ 
+   std::vector<std::optional<attached_output_t>> place(const display_plan::plan_t &plan, const std::vector<attached_output_t> &outputs) {
+@@ -141,7 +156,7 @@ namespace platf::dxgi {
+       if (s.enabled && s.is_virtual) {
+         if (s.virtual_index >= 1 && s.virtual_index <= (int) virtuals.size()) match = virtuals[s.virtual_index - 1];
+       } else if (s.enabled) {
+-        const auto it = std::find_if(outputs.begin(), outputs.end(), [&](const auto &o) { return !o.is_virtual && o.name == s.label; });
++        const auto it = std::find_if(outputs.begin(), outputs.end(), [&](const auto &o) { return o.name == s.label; });
+         if (it != outputs.end()) match = *it;
+       }
+       placed.push_back(match);
+@@ -1718,10 +1733,30 @@ namespace platf {
+ 
+   std::shared_ptr<display_t> display(
+     mem_type_e hwdevice_type,
+-    const std::string &display_name,
++    const std::string &requested_display_name,
+     const video::config_t &config,
+     const std::optional<adapter_id_t> &required_adapter
+   ) {
++    auto display_name = requested_display_name;
++    bool composite_capture = false;
++    if (std::getenv("METEOR_WINDOWS_MULTIMONITOR")) {
++      const auto plan = dxgi::session_plan();
++      const auto outputs = dxgi::attached_outputs();
++      if (!plan || !outputs) return nullptr;
++      const auto single = dxgi::single_output_capture_index(*plan);
++      composite_capture = !single;
++      if (!composite_capture) {
++        const auto placed = dxgi::place(*plan, *outputs);
++        const auto index = *single;
++        // A planned virtual output may not have attached yet. Keep the
++        // compositor's existing wait/reinitialisation behaviour in that case.
++        if (!placed[index]) composite_capture = true;
++        else {
++          display_name = placed[index]->name;
++          BOOST_LOG(info) << "Single-output capture: using native HDR-capable backend for " << display_name;
++        }
++      }
++    }
+     std::optional<LUID> required_adapter_luid;
+     if (required_adapter) {
+       required_adapter_luid = LUID {
+@@ -1770,7 +1805,7 @@ namespace platf {
+                                     (wgc_requested || default_to_wgc || frame_push_wgc_fallback);
+ 
+     if (hwdevice_type == mem_type_e::dxgi) {
+-      if (std::getenv("METEOR_WINDOWS_MULTIMONITOR")) {
++      if (composite_capture) {
+         return dxgi::create_multi_display(config, display_name, required_adapter_luid);
+       }
+       if (prefer_wgc_backend) {
+@@ -1785,7 +1820,7 @@ namespace platf {
+         return disp;
+       }
+     } else if (hwdevice_type == mem_type_e::system) {
+-      if (std::getenv("METEOR_WINDOWS_MULTIMONITOR")) {
++      if (composite_capture) {
+         BOOST_LOG(error) << "Experimental Windows multi-monitor capture requires a DXGI hardware encoder";
+         return nullptr;
+       }
+diff --git a/src/platform/windows/single_output_capture_policy.h b/src/platform/windows/single_output_capture_policy.h
+new file mode 100644
+index 00000000..91b2a5c9
+--- /dev/null
++++ b/src/platform/windows/single_output_capture_policy.h
+@@ -0,0 +1,19 @@
++#pragma once
++#include "src/display_plan.h"
++
++namespace platf::dxgi {
++  // Native capture may replace composition only when one output fills the
++  // entire planned frame. The encoder can still scale that output normally.
++  inline std::optional<std::size_t> single_output_capture_index(const display_plan::plan_t &plan) {
++    std::optional<std::size_t> selected;
++    for (std::size_t i = 0; i < plan.screens.size(); ++i) {
++      const auto &screen = plan.screens[i];
++      if (!screen.enabled) continue;
++      if (selected || screen.frame_x != 0 || screen.frame_y != 0 ||
++          screen.frame_w <= 0 || screen.frame_h <= 0 ||
++          screen.frame_w != plan.frame_width || screen.frame_h != plan.frame_height) return std::nullopt;
++      selected = i;
++    }
++    return selected;
++  }
++}

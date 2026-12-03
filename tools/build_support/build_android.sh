@@ -133,6 +133,9 @@ fi
 # The presets are patched for this export only (version, and the keystore for
 # release-signed builds); cleanup() restores the committed file.
 cp "$CONFIG" "$CONFIG_BACKUP"
+# Headless export must not probe a second Linux ADB server in WSL. Change this
+# only after backing up the presets, so cleanup restores the runnable flags.
+sed -i 's/^runnable=true$/runnable=false/' "$CONFIG"
 sed -i \
   -e "s|^version/code=.*|version/code=$NIGHTFALL_VERSION_CODE|" \
   -e "s|^version/name=.*|version/name=\"$NIGHTFALL_VERSION_NAME\"|" \
@@ -245,6 +248,7 @@ cp android/src/main/java/com/godot/game/GamepadInfo.java android/build/src/main/
 cp android/src/main/java/com/godot/game/AudioOutput.java android/build/src/main/java/com/godot/game/AudioOutput.java
 cp android/src/main/java/com/godot/game/BrowserCapabilities.java android/build/src/main/java/com/godot/game/BrowserCapabilities.java
 cp android/src/main/java/com/godot/game/BrowserPrototype.java android/build/src/main/java/com/godot/game/BrowserPrototype.java
+cp android/src/main/java/com/godot/game/DisplayPacer.java android/build/src/main/java/com/godot/game/DisplayPacer.java
 cp android/src/main/java/com/godot/game/BrowserClipboard.java android/build/src/main/java/com/godot/game/BrowserClipboard.java
 cp android/src/main/java/com/godot/game/BrowserNavigation.java android/build/src/main/java/com/godot/game/BrowserNavigation.java
 cp android/src/main/java/com/godot/game/BrowserPageTabs.java android/build/src/main/java/com/godot/game/BrowserPageTabs.java

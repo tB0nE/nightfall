@@ -350,6 +350,10 @@ func get_auto_selection() -> Dictionary:
 		return QUEST2_AUTO_TABLE[quest2_cls][main.settings.passthrough_enabled]
 	return AUTO_TABLE[cls][main.settings.passthrough_enabled]
 
+func toggle_balanced_pacing() -> void:
+	main.settings.balanced_pacing = not main.settings.balanced_pacing
+	_save_setting(main._ui_pacing_btn, "On" if main.settings.balanced_pacing else "Off")
+
 func _save_setting(btn: Button, label: String):
 	if btn:
 		main.ui_controller.update_option_btn(btn, label)
@@ -2662,7 +2666,9 @@ func _build_staged_layout(preserve_current: bool = false) -> ScreenLayout:
 		nm.label = m.label
 		nm.frame_rect = m.frame_rect
 		nm.desktop_rect = m.desktop_rect
-		nm.hint = {}
+		nm.capturable = m.capturable
+		# Preserve host output identity/color metadata through client staging.
+		nm.hint = m.hint.duplicate(true)
 		nm.enabled = picked.has(m)
 		nm.is_primary = false
 		new_layout.monitors.append(nm)

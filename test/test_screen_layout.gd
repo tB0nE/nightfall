@@ -5,6 +5,7 @@ func _init():
 	_test_split_h()
 	_test_validate_catches_short_overflow()
 	_test_round_trip()
+	_test_rescale_preserves_capture_metadata()
 	print("All screen_layout tests passed")
 	quit()
 
@@ -13,6 +14,16 @@ func _test_single_identity():
 	assert(l.validate(l.frame_size) == "")
 	assert(l.monitors.size() == 1)
 	assert(l.uv_region_for(l.monitors[0]) == Vector4(0, 0, 1, 1))
+
+func _test_rescale_preserves_capture_metadata():
+	var layout := ScreenLayout.single(Vector2i(1920,1080))
+	layout.monitors[0].capturable = false
+	layout.monitors[0].hint = {"color": {"hdr_enabled": true}, "source_kind": "physical"}
+	var scaled := layout.rescale_to(Vector2i(960,540))
+	assert(not scaled.monitors[0].capturable, "Rescaling must not make an unavailable output capturable")
+	assert(scaled.monitors[0].hint.color.hdr_enabled)
+	scaled.monitors[0].hint.color.hdr_enabled = false
+	assert(layout.monitors[0].hint.color.hdr_enabled, "Rescaling must not alias host metadata")
 
 func _test_split_h():
 	var l = ScreenLayout.split_h(Vector2i(3840, 1080), 2)

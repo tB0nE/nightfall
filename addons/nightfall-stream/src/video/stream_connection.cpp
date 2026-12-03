@@ -817,6 +817,7 @@ int StreamConnection::_cb_decoder_setup(int videoFormat, int width, int height, 
                 return -1;
             }
         }
+        new_codec->set_timing_trace(self->uploader_->frame_timing_trace());
         if (new_codec->init(mime, width, height, redrawRate, !supports_ahb_import,
                             gles_decoder_surface, notify_decode_thread)) {
             NF_LOG("StreamConnection", "Native MediaCodec created: %dx%d mime=%s", width, height, mime);
@@ -2388,7 +2389,71 @@ String StreamConnection::get_error_string(int error_code) {
     }
 }
 
+bool StreamConnection::configure_display_pacing(bool enabled, int queue_capacity, bool xr_clock) {
+#ifdef __ANDROID__
+    auto codec=_get_native_codec();
+    if (uploader_.is_valid()) uploader_->set_xr_pacing_tick({});
+    if (enabled && xr_clock && uploader_.is_null()) return false;
+    const bool ready=codec ? codec->configure_display_pacing(enabled,queue_capacity,xr_clock) : !enabled;
+    if (ready && enabled && xr_clock) {
+        std::weak_ptr<AndroidMediaCodec> weak=codec;
+        uploader_->set_xr_pacing_tick([weak]() { if(auto live=weak.lock()) live->tick_xr_pacing(); });
+    }
+    return ready;
+#else
+    return !enabled;
+#endif
+}
+int StreamConnection::get_display_pacing_clock() {
+#ifdef __ANDROID__
+    auto codec=_get_native_codec();
+    return codec ? codec->get_display_pacing_clock() : -1;
+#else
+    return -1;
+#endif
+}
+
+int StreamConnection::get_display_pacing_capacity() {
+#ifdef __ANDROID__
+    auto codec=_get_native_codec();
+    return codec ? codec->get_display_pacing_capacity() : 0;
+#else
+    return 0;
+#endif
+}
+
+bool StreamConnection::is_display_pacing_active() {
+#ifdef __ANDROID__
+    auto codec=_get_native_codec();
+    return codec && codec->is_display_pacing_active();
+#else
+    return false;
+#endif
+}
+
+bool StreamConnection::configure_presentation_gate(bool enabled) {
+#ifdef __ANDROID__
+    auto codec=_get_native_codec();
+    return codec && codec->configure_presentation_gate(enabled);
+#else
+    return !enabled;
+#endif
+}
+
+void StreamConnection::tick_presentation_gate(int64_t target,int64_t period) {
+#ifdef __ANDROID__
+    auto codec=_get_native_codec();
+    if (codec) codec->tick_presentation_gate(target,period);
+#endif
+}
+
 void StreamConnection::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("configure_display_pacing", "enabled", "queue_capacity", "xr_clock"), &StreamConnection::configure_display_pacing, DEFVAL(2), DEFVAL(false));
+    ClassDB::bind_method(D_METHOD("get_display_pacing_capacity"), &StreamConnection::get_display_pacing_capacity);
+    ClassDB::bind_method(D_METHOD("get_display_pacing_clock"), &StreamConnection::get_display_pacing_clock);
+    ClassDB::bind_method(D_METHOD("is_display_pacing_active"), &StreamConnection::is_display_pacing_active);
+    ClassDB::bind_method(D_METHOD("configure_presentation_gate","enabled"), &StreamConnection::configure_presentation_gate);
+    ClassDB::bind_method(D_METHOD("tick_presentation_gate","target","period"), &StreamConnection::tick_presentation_gate);
     ClassDB::bind_method(D_METHOD("start", "host", "server_info", "stream_config", "disable_hw"), &StreamConnection::start, DEFVAL(false));
     ClassDB::bind_method(D_METHOD("stop"), &StreamConnection::stop);
     ClassDB::bind_method(D_METHOD("is_streaming"), &StreamConnection::is_streaming);

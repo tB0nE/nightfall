@@ -229,6 +229,94 @@ func get_frames_decoded() -> int:
 		return _v2.get_frames_decoded()
 	return 0
 
+## Opt-in CPU timing instrumentation for the native streaming pipeline.
+func begin_frame_timing_trace() -> void:
+	if _v2 and _v2.has_method("get_texture_uploader"):
+		var uploader = _v2.get_texture_uploader()
+		if uploader and uploader.has_method("begin_frame_timing_trace"):
+			uploader.begin_frame_timing_trace()
+
+func configure_presentation_gate(enabled: bool) -> bool:
+	return _v2.configure_presentation_gate(enabled) if _v2 and _v2.has_method("configure_presentation_gate") else not enabled
+
+func get_display_pacing_capacity() -> int:
+	return _v2.get_display_pacing_capacity() if _v2 and _v2.has_method("get_display_pacing_capacity") else 0
+
+func get_display_pacing_clock() -> int:
+	return _v2.get_display_pacing_clock() if _v2 and _v2.has_method("get_display_pacing_clock") else -1
+
+func configure_display_pacing(enabled: bool, queue_capacity: int = 2, xr_clock: bool = false) -> bool:
+	return _v2.configure_display_pacing(enabled, queue_capacity, xr_clock) if _v2 and _v2.has_method("configure_display_pacing") else not enabled
+
+func is_display_pacing_active() -> bool:
+	return _v2.is_display_pacing_active() if _v2 and _v2.has_method("is_display_pacing_active") else false
+
+func tick_presentation_gate(target: int, period: int) -> void:
+	if _v2 and _v2.has_method("tick_presentation_gate"):
+		_v2.tick_presentation_gate(target, period)
+
+func native_frame_timing_callback() -> Callable:
+	if _v2 and _v2.has_method("get_texture_uploader"):
+		var uploader = _v2.get_texture_uploader()
+		if uploader and uploader.has_method("sample_native_xr_frame"):
+			return Callable(uploader, "sample_native_xr_frame")
+	return Callable()
+
+func native_frame_source_callback() -> Callable:
+	if _v2 and _v2.has_method("get_texture_uploader"):
+		var uploader = _v2.get_texture_uploader()
+		if uploader and uploader.has_method("consume_native_xr_frame_state"):
+			return Callable(uploader, "consume_native_xr_frame_state")
+	return Callable()
+
+func native_frame_latch_callback() -> Callable:
+	if _v2 and _v2.has_method("get_texture_uploader"):
+		var uploader = _v2.get_texture_uploader()
+		if uploader and uploader.has_method("latch_native_xr_frame_state"):
+			return Callable(uploader, "latch_native_xr_frame_state")
+	return Callable()
+
+func get_xr_owned_latch() -> bool:
+	if _v2 and _v2.has_method("get_texture_uploader"):
+		var uploader = _v2.get_texture_uploader()
+		return uploader != null and uploader.has_method("get_xr_owned_latch") and uploader.get_xr_owned_latch()
+	return false
+
+func set_xr_owned_latch(enabled: bool) -> bool:
+	if _v2 and _v2.has_method("get_texture_uploader"):
+		var uploader = _v2.get_texture_uploader()
+		if uploader and uploader.has_method("set_xr_owned_latch"):
+			return uploader.set_xr_owned_latch(enabled)
+	return not enabled
+
+## Opt-in diagnostic A/B; default decoder/render scheduling remains unchanged.
+func set_frame_paced_gles(enabled: bool) -> bool:
+	if _v2 and _v2.has_method("get_texture_uploader"):
+		var uploader = _v2.get_texture_uploader()
+		if uploader and uploader.has_method("set_frame_paced_gles"):
+			return uploader.set_frame_paced_gles(enabled)
+	return false
+
+func get_frame_paced_gles() -> bool:
+	if _v2 and _v2.has_method("get_texture_uploader"):
+		var uploader = _v2.get_texture_uploader()
+		if uploader and uploader.has_method("get_frame_paced_gles"):
+			return uploader.get_frame_paced_gles()
+	return false
+
+func sample_latched_frame() -> void:
+	if _v2 and _v2.has_method("get_texture_uploader"):
+		var uploader = _v2.get_texture_uploader()
+		if uploader and uploader.has_method("sample_latched_frame"):
+			uploader.sample_latched_frame()
+
+func end_frame_timing_trace() -> Dictionary:
+	if _v2 and _v2.has_method("get_texture_uploader"):
+		var uploader = _v2.get_texture_uploader()
+		if uploader and uploader.has_method("end_frame_timing_trace"):
+			return uploader.end_frame_timing_trace()
+	return {"rows": [], "unsupported": true}
+
 ## Moonlight frame number of the frame most recently handed to the display,
 ## or 0 (also from a native library that predates it).
 func get_presented_frame_number() -> int:

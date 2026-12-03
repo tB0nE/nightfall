@@ -276,5 +276,7 @@
 	"Nightfall streams your PC's screens and games from Nightfall Meteor, free for Windows, macOS and Linux.": "Nightfall striimaa tietokoneesi näytöt ja pelit Nightfall Meteorista, ilmainen Windowsille, macOS:lle ja Linuxille.",
 	"Download it on your PC from:": "Lataa se tietokoneellesi osoitteesta:",
 	"Already use Sunshine, Apollo or another Moonlight-compatible host? Nightfall works with it too.": "Käytätkö jo Sunshinea, Apolloa tai muuta Moonlight-yhteensopivaa isäntää? Nightfall toimii myös sen kanssa.",
-	"Find My PC": "Etsi tietokoneeni"
+	"Find My PC": "Etsi tietokoneeni",
+	"Balanced Pacing": "Tasainen video",
+	"Smooths frame delivery with extra delay.": "Tasaisempi video pienellä lisäviiveellä."
 }

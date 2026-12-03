@@ -276,5 +276,7 @@
 	"Nightfall streams your PC's screens and games from Nightfall Meteor, free for Windows, macOS and Linux.": "Nightfall streamt die Bildschirme und Spiele deines PCs über Nightfall Meteor, kostenlos für Windows, macOS und Linux.",
 	"Download it on your PC from:": "Lade es auf deinem PC herunter von:",
 	"Already use Sunshine, Apollo or another Moonlight-compatible host? Nightfall works with it too.": "Du nutzt schon Sunshine, Apollo oder einen anderen Moonlight-kompatiblen Host? Nightfall funktioniert auch damit.",
-	"Find My PC": "Meinen PC finden"
+	"Find My PC": "Meinen PC finden",
+	"Balanced Pacing": "Bildglättung",
+	"Smooths frame delivery with extra delay.": "Glättet die Bildausgabe mit zusätzlicher Verzögerung."
 }

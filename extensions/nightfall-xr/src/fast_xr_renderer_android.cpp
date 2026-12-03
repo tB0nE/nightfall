@@ -2231,6 +2231,9 @@ void NightfallXrRenderer::render_video_frame(uint32_t p_oes_texture_id, uint32_t
 
 	// Single draw call per eye into its half of the double-wide swapchain:
 	// this replaces Godot's two full-res eye SubViewports.
+	// A retained 2D colour/depth-sync frame has its own identity. Do not
+	// mislabel it with the live external texture's most recent PTS.
+	const int64_t sampled_pts = trace_native_frame(6, source_is_2d ? 0 : -1);
 	for (int eye = 0; eye < 2; eye++) {
 		glViewport(eye * output_width + BEZEL_RESERVE, BEZEL_RESERVE, video_width, video_height);
 		float disparity = (eye == 0) ? p_separation : -p_separation;
@@ -2276,7 +2279,8 @@ void NightfallXrRenderer::render_video_frame(uint32_t p_oes_texture_id, uint32_t
 
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 	XrSwapchainImageReleaseInfo release_info = { XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO };
-	pfn_xrReleaseSwapchainImage(swapchain, &release_info);
+	const XrResult release_result = pfn_xrReleaseSwapchainImage(swapchain, &release_info);
+	if (XR_SUCCEEDED(release_result)) frame_timing_copied_pts.store(sampled_pts);
 	ever_rendered = true;
 	const auto t_frame_end = std::chrono::steady_clock::now();
 
@@ -2392,8 +2396,19 @@ void NightfallXrRenderer::maybe_render_pending_frame() {
 	// context/surfaces straight back so its own subsequent GL calls this
 	// frame (and every future call into us) keep working. See init_egl()'s
 	// comment for why this matters.
+	// Opt-in last handoff experiment: SurfaceTexture is attached to Godot's
+	// context, so a pending update MUST run before switching away from it.
+	Dictionary latched;
+	if (frame_latch_enabled.load()) latched=latch_frame_source();
 	const auto t_egl_in_start = std::chrono::steady_clock::now();
 	if (!eglMakeCurrent(egl_display, egl_pbuffer, egl_pbuffer, egl_context)) {
+		// A pre-switch latch transferred fence ownership even if the EGL
+		// switch fails. Retain it for retry/normal teardown, never leak it.
+		const uint64_t fence=static_cast<int64_t>(latched.get("fence",0));
+		if (fence) {
+			if (pending_oes_fence) glDeleteSync(reinterpret_cast<GLsync>(pending_oes_fence));
+			pending_oes_fence=fence;
+		}
 		XR_LOGE("maybe_render_pending_frame: activating native EGL context failed: %d", eglGetError());
 		return;
 	}
@@ -2402,6 +2417,24 @@ void NightfallXrRenderer::maybe_render_pending_frame() {
 		glDeleteSync(reinterpret_cast<GLsync>(fence));
 	}
 	superseded_oes_fences.clear();
+	// A decoder update can land after GDScript submitted its early-frame
+	// parameters. Consume its matching transform/fence immediately before the
+	// native draw, without invoking GDScript or touching the scene tree here.
+	const Dictionary latest=latched.has("matrix") ? latched : latest_frame_source();
+	// A zero requested guide intentionally disables local guidance (Meteor
+	// depth has already been refined). Never revive an old local AI guide.
+	if (pending_depth_guide_texture_id != 0 && latest.has("depth_guide_texture_id")) pending_depth_guide_texture_id=static_cast<int64_t>(latest["depth_guide_texture_id"]);
+	if (latest.has("color_transfer_type")) pending_color_transfer_type=static_cast<int64_t>(latest["color_transfer_type"]);
+	if (latest.has("matrix")) {
+		const PackedFloat32Array matrix=latest["matrix"];
+		if (matrix.size()==16) memcpy(pending_tex_matrix,matrix.ptr(),16*sizeof(float));
+		const uint64_t fence=static_cast<int64_t>(latest.get("fence",0));
+		if (fence) {
+			// The newer fence covers prior writes on the same producer context.
+			if (pending_oes_fence) glDeleteSync(reinterpret_cast<GLsync>(pending_oes_fence));
+			pending_oes_fence=fence;
+		}
+	}
 	float crop[4];
 	{
 		std::lock_guard<std::mutex> lock(secondary_mutex);
@@ -2492,6 +2525,7 @@ int32_t NightfallXrRenderer::_get_composition_layer_count() {
 	}
 	apply_pending_secondaries();
 	maybe_render_pending_frame();
+	if (ever_rendered) trace_native_frame(7, frame_timing_copied_pts.load());
 	++layer_frame_counter;
 	int32_t count = ever_rendered ? 2 : 0;
 	if (ever_rendered) {

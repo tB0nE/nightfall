@@ -48,6 +48,9 @@ const DEFAULT_MICROPHONE_ENABLED := false
 # Empty means "follow the OS language" (see Localization.resolve_language()).
 const DEFAULT_LANGUAGE := ""
 
+## Balanced smooths native video, including AI/HDR, with added presentation delay.
+var balanced_pacing := false
+
 var h264_high_bitrate := false
 var extended_bitrate_limits := false:
 	set(value):

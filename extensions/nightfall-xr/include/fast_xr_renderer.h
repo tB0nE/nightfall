@@ -4,6 +4,7 @@
 #include <godot_cpp/classes/open_xr_interaction_profile_metadata.hpp>
 #include <godot_cpp/classes/open_xrapi_extension.hpp>
 #include <godot_cpp/variant/rid.hpp>
+#include <godot_cpp/variant/callable.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/packed_float32_array.hpp>
@@ -123,6 +124,12 @@ public:
 	// pixels (Vector2i, the swapchain size) and crop (PackedFloat32Array x, y, w, h as above).
 	void set_secondary_screens(Array p_screens);
 	int get_secondary_screen_count() const;
+	// Development trace: a native uploader Callable only, never a GDScript
+	// callback. Invoked on the render thread at source sampling/layer collection.
+	void set_frame_timing_callback(const Callable &callback);
+	Dictionary sample_predicted_display_timing();
+	void set_frame_source_callback(const Callable &callback);
+	void set_frame_latch_callback(const Callable &callback);
 
 	// Called every GDScript _process() tick with the latest frame's
 	// parameters; actual GL rendering happens later, in _on_pre_render().
@@ -247,6 +254,18 @@ protected:
 	static void _bind_methods();
 
 private:
+	std::mutex frame_timing_mutex;
+	Callable frame_timing_callback;
+	std::atomic<bool> frame_timing_enabled {false};
+	std::atomic<int64_t> frame_timing_copied_pts {0};
+	int64_t trace_native_frame(int stage, int64_t pts);
+	std::mutex frame_source_mutex;
+	Callable frame_source_callback;
+	std::atomic<bool> frame_source_enabled {false};
+	Dictionary latest_frame_source();
+	Callable frame_latch_callback;
+	std::atomic<bool> frame_latch_enabled {false};
+	Dictionary latch_frame_source();
 #ifdef __ANDROID__
 	// Own EGL context, sharing Godot's GLES render-thread context's share
 	// group (not a fully independent context): the OES decoder texture and

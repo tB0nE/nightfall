@@ -13,6 +13,10 @@ NightfallXrRenderer::~NightfallXrRenderer() {
 }
 
 void NightfallXrRenderer::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_frame_timing_callback", "callback"), &NightfallXrRenderer::set_frame_timing_callback);
+	ClassDB::bind_method(D_METHOD("sample_predicted_display_timing"), &NightfallXrRenderer::sample_predicted_display_timing);
+	ClassDB::bind_method(D_METHOD("set_frame_source_callback", "callback"), &NightfallXrRenderer::set_frame_source_callback);
+	ClassDB::bind_method(D_METHOD("set_frame_latch_callback", "callback"), &NightfallXrRenderer::set_frame_latch_callback);
 	ClassDB::bind_method(D_METHOD("set_screen_options", "crop", "key"), &NightfallXrRenderer::set_screen_options);
 	ClassDB::bind_method(D_METHOD("set_crt_mode", "mode"), &NightfallXrRenderer::set_crt_mode);
 	ClassDB::bind_method(D_METHOD("consume_reference_space_changes"), &NightfallXrRenderer::consume_reference_space_changes);
@@ -47,6 +51,59 @@ void NightfallXrRenderer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_primary_crop", "crop"), &NightfallXrRenderer::set_primary_crop);
 	ClassDB::bind_method(D_METHOD("set_secondary_screens", "screens"), &NightfallXrRenderer::set_secondary_screens);
 	ClassDB::bind_method(D_METHOD("get_secondary_screen_count"), &NightfallXrRenderer::get_secondary_screen_count);
+}
+
+void NightfallXrRenderer::set_frame_timing_callback(const Callable &callback) {
+	std::lock_guard<std::mutex> lock(frame_timing_mutex);
+	frame_timing_callback = callback;
+	frame_timing_copied_pts.store(0);
+	frame_timing_enabled.store(callback.is_valid());
+}
+
+int64_t NightfallXrRenderer::trace_native_frame(int stage, int64_t pts) {
+	if (!frame_timing_enabled.load()) return 0;
+	Callable callback;
+	{
+		std::lock_guard<std::mutex> lock(frame_timing_mutex);
+		callback = frame_timing_callback;
+	}
+	if (!callback.is_valid()) return 0;
+	Array args;
+	args.push_back(stage);
+	args.push_back(pts);
+	return callback.callv(args);
+}
+
+void NightfallXrRenderer::set_frame_source_callback(const Callable &callback) {
+	std::lock_guard<std::mutex> lock(frame_source_mutex);
+	frame_source_callback=callback;
+	frame_source_enabled.store(callback.is_valid());
+}
+
+void NightfallXrRenderer::set_frame_latch_callback(const Callable &callback) {
+	std::lock_guard<std::mutex> lock(frame_source_mutex);
+	frame_latch_callback=callback;
+	frame_latch_enabled.store(callback.is_valid());
+}
+
+Dictionary NightfallXrRenderer::latch_frame_source() {
+	Callable callback;
+	{
+		std::lock_guard<std::mutex> lock(frame_source_mutex);
+		callback=frame_latch_callback;
+	}
+	return callback.is_valid() ? Dictionary(callback.callv(Array())) : Dictionary();
+}
+
+Dictionary NightfallXrRenderer::latest_frame_source() {
+	if (!frame_source_enabled.load()) return Dictionary();
+	Callable callback;
+	{
+		std::lock_guard<std::mutex> lock(frame_source_mutex);
+		callback=frame_source_callback;
+	}
+	if (!callback.is_valid()) return Dictionary();
+	return callback.callv(Array());
 }
 
 // Trivial pass-throughs -- see include/fast_xr_renderer.h for why these
@@ -137,6 +194,25 @@ void NightfallXrRenderer::_on_session_created(uint64_t p_session) {
 
 void NightfallXrRenderer::_on_process() {
 	OpenXRExtensionWrapper::_on_process();
+}
+
+Dictionary NightfallXrRenderer::sample_predicted_display_timing() {
+	Dictionary result;
+#ifdef __ANDROID__
+	// Called only by the diagnostic probe's main-thread _process, after
+	// Godot's xrWaitFrame. Composition providers do not receive _on_process.
+	// Do not read the main-thread frame_state from the render thread.
+	if (frame_timing_enabled.load()) {
+		const auto api = get_openxr_api();
+		const int64_t display_time = api->get_predicted_display_time();
+		trace_native_frame(8, display_time);
+		// Godot exposes next_frame_time = predictedTime + predictedPeriod.
+		trace_native_frame(9, api->get_next_frame_time() - display_time);
+		result["target"]=display_time;
+		result["period"]=api->get_next_frame_time() - display_time;
+	}
+#endif
+	return result;
 }
 
 void NightfallXrRenderer::_on_sync_actions() {

@@ -83,7 +83,7 @@ static func get_tabs() -> Array:
 					_option(&"_ui_res_btn", "Default Res", "100%", "Choose the resolution requested from the host.", TARGET_SETTINGS, &"cycle_resolution"),
 					_option(&"_ui_fps_btn", "FPS", "72", "Choose the stream frame rate and matching headset refresh rate.", TARGET_SETTINGS, &"cycle_fps"),
 					_option(&"_ui_bitrate_btn", "Bitrate", "Auto", "Control stream bandwidth and image quality.", TARGET_SETTINGS, &"cycle_bitrate"),
-					_option(&"_ui_crop_btn", "Crop", "Auto", "Auto-detect black bars on the primary screen.", TARGET_SETTINGS, &"cycle_screen_crop"),
+					_option(&"_ui_pacing_btn", "Balanced Pacing", "Off", "Smooths frame delivery with extra delay.", TARGET_SETTINGS, &"toggle_balanced_pacing", OS.get_name() == "Android"),
 				],
 			},
 			{
@@ -134,7 +134,7 @@ static func get_tabs() -> Array:
 					_option(&"_ui_brightness_btn", "Brightness", "+0%", "Adjust the overall image brightness.", TARGET_SETTINGS, &"cycle_brightness"),
 					_option(&"_ui_contrast_btn", "Contrast", "100%", "Adjust the difference between light and dark areas.", TARGET_SETTINGS, &"cycle_contrast"),
 					_option(&"_ui_gamma_btn", "Gamma", "100%", "Adjust midtone brightness without equally changing highlights.", TARGET_SETTINGS, &"cycle_gamma"),
-					_option(&"_ui_bezel_btn", "Bezel", "On", "Show or hide the frame around the screen.", TARGET_SCREEN, &"toggle_bezel"),
+					_option(&"_ui_crop_btn", "Crop", "Auto", "Auto-detect black bars on the primary screen.", TARGET_SETTINGS, &"cycle_screen_crop"),
 				],
 			},
 			{

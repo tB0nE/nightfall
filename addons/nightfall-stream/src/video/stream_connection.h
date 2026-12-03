@@ -46,6 +46,12 @@ public:
     void start(const String &host, const Dictionary &server_info, const Dictionary &stream_config, bool disable_hw = false);
     void stop();
     bool is_streaming() const;
+    bool configure_presentation_gate(bool enabled);
+    bool configure_display_pacing(bool enabled, int queue_capacity = 2, bool xr_clock = false);
+    int get_display_pacing_clock();
+    int get_display_pacing_capacity();
+    bool is_display_pacing_active();
+    void tick_presentation_gate(int64_t target, int64_t period);
     int probe_video_format(int codec_preference, bool disable_hw);
     Dictionary probe_all_video_formats();
     int get_server_codec_mode_support() const;

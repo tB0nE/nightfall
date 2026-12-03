@@ -975,6 +975,7 @@ void TextureUploader::_render_thread_create_android_gles_surface() {
     jmethodID constructor = surface_texture_class ? env->GetMethodID(surface_texture_class, "<init>", "(I)V") : nullptr;
     jmethodID set_size = surface_texture_class ? env->GetMethodID(surface_texture_class, "setDefaultBufferSize", "(II)V") : nullptr;
     jmethodID update_method = surface_texture_class ? env->GetMethodID(surface_texture_class, "updateTexImage", "()V") : nullptr;
+    jmethodID timestamp_method = surface_texture_class ? env->GetMethodID(surface_texture_class, "getTimestamp", "()J") : nullptr;
     jmethodID transform_method = surface_texture_class ? env->GetMethodID(surface_texture_class, "getTransformMatrix", "([F)V") : nullptr;
     jmethodID release_method = surface_texture_class ? env->GetMethodID(surface_texture_class, "release", "()V") : nullptr;
     if (!surface_texture_class || !constructor || !set_size || !update_method || !transform_method || !release_method) {
@@ -1019,6 +1020,7 @@ void TextureUploader::_render_thread_create_android_gles_surface() {
     gles_transform_matrix_java_ = local_matrix ? env->NewGlobalRef(local_matrix) : nullptr;
     if (local_matrix) env->DeleteLocalRef(local_matrix);
     gles_update_method_ = reinterpret_cast<void *>(update_method);
+    gles_timestamp_method_ = reinterpret_cast<void *>(timestamp_method);
     gles_transform_method_ = reinterpret_cast<void *>(transform_method);
     gles_release_method_ = reinterpret_cast<void *>(release_method);
     env->DeleteLocalRef(local_surface_texture);
@@ -1078,6 +1080,7 @@ void TextureUploader::_render_thread_create_android_gles_surface() {
     {
         std::lock_guard<std::mutex> lock(gles_surface_mutex_);
         gles_surface_ready_ = true;
+        gles_surface_owner_context_ = reinterpret_cast<void *>(eglGetCurrentContext());
         gles_surface_cv_.notify_all();
     }
 }
@@ -1086,6 +1089,11 @@ void TextureUploader::update_android_gles_external_texture() {
     RenderingServer *rs = RenderingServer::get_singleton();
     if (!rs) return;
     std::unique_lock<std::mutex> lock(gles_surface_mutex_);
+    if (xr_owned_latch_.load()) return;
+    if(frame_paced_gles_.load()) {
+        if(gles_surface_ready_) frame_paced_pending_.store(true);
+        return;
+    }
     ++gles_decode_call_count_;
     if (!gles_surface_ready_ || gles_update_queued_) {
         if (gles_surface_ready_) ++gles_decode_coalesced_count_;
@@ -1298,12 +1306,19 @@ inline double ms_between(std::chrono::steady_clock::time_point a, std::chrono::s
 } // namespace
 
 void TextureUploader::_render_thread_update_android_gles_texture() {
+    _render_thread_update_android_gles_texture_impl(false);
+}
+
+void TextureUploader::_render_thread_update_android_gles_texture_impl(bool from_xr) {
     const bool browser_surface = browser_open_dispatched_.load();
     BrowserGlState browser_state(browser_surface);
     const auto t_frame_start = std::chrono::steady_clock::now();
     {
         std::lock_guard<std::mutex> lock(gles_surface_mutex_);
         gles_update_queued_ = false;
+        // Retire callbacks queued before the diagnostic ownership switch.
+        // They must not update the texture between XR copies.
+        if (xr_owned_latch_.load() && !from_xr) return;
     }
     if (!gles_surface_texture_java_ || !gles_transform_matrix_java_ || !gles_fbo_ || !gles_blit_program_) return;
     JavaVM *vm = nullptr;
@@ -1322,6 +1337,23 @@ void TextureUploader::_render_thread_update_android_gles_texture() {
         return;
     }
     float matrix[16]{};
+    if(frame_timing_trace_->active() && gles_timestamp_method_) {
+        const auto timestamp=env->CallLongMethod((jobject)gles_surface_texture_java_,reinterpret_cast<jmethodID>(gles_timestamp_method_));
+        if(env->ExceptionCheck()) {env->ExceptionClear();}
+        else {
+            const auto pts=frame_timing_trace_->surface_frames.resolve(timestamp);
+            if(timestamp>0 && !pts) frame_timing_trace_->record(FrameTimingTrace::UnresolvedSurfaceTimestamp,timestamp);
+            last_latched_pts_ns_.store(pts);
+            frame_timing_trace_->record(FrameTimingTrace::TextureLatched,pts);
+        }
+    }
+    // Current Surface image is now fixed. Release ONE queued codec output
+    // for the NEXT XR poll, rather than racing an independent display tick.
+    if (from_xr) {
+        std::function<void()> tick;
+        { std::lock_guard<std::mutex> lock(xr_pacing_tick_mutex_); tick=xr_pacing_tick_; }
+        if(tick) tick(); // Never invoke codec code while holding uploader locks.
+    }
     const auto t_transform_start = std::chrono::steady_clock::now();
     env->CallVoidMethod((jobject)gles_surface_texture_java_, transform, java_matrix);
     if (env->ExceptionCheck()) {
@@ -1348,6 +1380,16 @@ void TextureUploader::_render_thread_update_android_gles_texture() {
     // that gates the actual call can never disagree.
     const bool direct_mode = native_direct_mode_.load();
     const bool issue_depth_capture = gles_depth_capture_requested_.exchange(false);
+    // A late AI capture runs at the XR provider boundary, potentially after
+    // canvas/UI draws. Do not inherit their scissor, blend, colour masks or
+    // samplers, and restore real driver bindings so Godot's cache stays valid.
+    const bool late_depth_capture = from_xr && issue_depth_capture;
+    BrowserGlState depth_state(late_depth_capture);
+    GLint late_pack_buffer = 0;
+    if (late_depth_capture) {
+        glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &late_pack_buffer);
+        depth_state.prepare_copy();
+    }
     const bool needs_gl_state = !direct_mode || issue_depth_capture;
 
     GLint old_fbo = 0;
@@ -1432,6 +1474,7 @@ void TextureUploader::_render_thread_update_android_gles_texture() {
     }
     const auto t_fence_end = std::chrono::steady_clock::now();
 
+    if (late_depth_capture) glBindBuffer(GL_PIXEL_PACK_BUFFER, late_pack_buffer);
     if (needs_gl_state) {
         glUseProgram(old_program);
         glBindFramebuffer(GL_FRAMEBUFFER, old_fbo);
@@ -1669,6 +1712,7 @@ void TextureUploader::_render_thread_destroy_android_gles_surface() {
     gles_surface_texture_java_ = nullptr;
     gles_transform_matrix_java_ = nullptr;
     gles_update_method_ = nullptr;
+    gles_timestamp_method_ = nullptr;
     gles_transform_method_ = nullptr;
     gles_release_method_ = nullptr;
     for (int i = 0; i < GLES_DEPTH_PBO_COUNT; ++i) {
@@ -1712,6 +1756,8 @@ void TextureUploader::_render_thread_destroy_android_gles_surface() {
     }
     std::lock_guard<std::mutex> surface_lock(gles_surface_mutex_);
     gles_surface_ready_ = false;
+    xr_owned_latch_.store(false);
+    gles_surface_owner_context_ = nullptr;
     gles_surface_failed_ = false;
     gles_update_queued_ = false;
 }
@@ -2093,7 +2139,164 @@ PackedByteArray TextureUploader::consume_native_depth_capture() {
     return result;
 }
 
+void TextureUploader::begin_frame_timing_trace() {
+    last_latched_pts_ns_.store(0);
+    frame_timing_trace_->begin();
+    auto *rs=RenderingServer::get_singleton();
+    const auto callback=callable_mp(this,&TextureUploader::sample_rendered_frame);
+    if(rs && !rs->is_connected("frame_post_draw",callback)) rs->connect("frame_post_draw",callback);
+}
+
+bool TextureUploader::set_frame_paced_gles(bool enabled) {
+#ifdef __ANDROID__
+    auto *rs=RenderingServer::get_singleton();if(!rs)return false;
+    const auto callback=callable_mp(this,&TextureUploader::schedule_frame_paced_gles_update);
+    frame_paced_gles_.store(enabled);
+    frame_paced_pending_.store(enabled);
+    if(enabled && !rs->is_connected("frame_pre_draw",callback))rs->connect("frame_pre_draw",callback);
+    if(!enabled && rs->is_connected("frame_pre_draw",callback))rs->disconnect("frame_pre_draw",callback);
+    return true;
+#else
+    (void)enabled;return false;
+#endif
+}
+
+void TextureUploader::set_xr_pacing_tick(std::function<void()> tick) {
+    std::lock_guard<std::mutex> lock(xr_pacing_tick_mutex_);
+    xr_pacing_tick_=std::move(tick);
+}
+
+bool TextureUploader::get_xr_owned_latch() const {
+#ifdef __ANDROID__
+    return xr_owned_latch_.load();
+#else
+    return false;
+#endif
+}
+
+bool TextureUploader::set_xr_owned_latch(bool enabled) {
+#ifdef __ANDROID__
+    std::lock_guard<std::mutex> lock(gles_surface_mutex_);
+    if (enabled && (!gles_surface_ready_ || !native_direct_mode_.load() ||
+            browser_open_dispatched_.load() || frame_paced_gles_.load())) return false;
+    xr_owned_latch_.store(enabled);
+    return true;
+#else
+    return !enabled;
+#endif
+}
+
+void TextureUploader::schedule_frame_paced_gles_update() {
+#ifdef __ANDROID__
+    if(xr_owned_latch_.load() || !frame_paced_gles_.load() || !frame_paced_pending_.exchange(false))return;
+    auto *rs=RenderingServer::get_singleton();if(!rs)return;
+    {
+        std::lock_guard<std::mutex> lock(gles_surface_mutex_);
+        if(!gles_surface_ready_)return;
+        if(gles_update_queued_){frame_paced_pending_.store(true);return;}
+        gles_update_queued_=true;
+    }
+    // The signal can run on the main thread with a separate render worker.
+    // Queue before draw instead of assuming the current thread owns EGL.
+    rs->call_on_render_thread(callable_mp(this,&TextureUploader::_render_thread_update_android_gles_texture));
+#endif
+}
+
+void TextureUploader::sample_latched_frame() {
+    frame_timing_trace_->record(FrameTimingTrace::AppSample,last_latched_pts_ns_.load());
+}
+
+int64_t TextureUploader::sample_native_xr_frame(int stage, int64_t pts) {
+    if(!frame_timing_trace_->active())return 0;
+    if(stage!=FrameTimingTrace::XrSourceSample && stage!=FrameTimingTrace::XrLayerFrame && stage!=FrameTimingTrace::XrPredictedDisplay && stage!=FrameTimingTrace::XrPredictedPeriod)return 0;
+    if(pts<0)pts=last_latched_pts_ns_.load();
+    if(pts>0)frame_timing_trace_->record(static_cast<FrameTimingTrace::Stage>(stage),pts);
+    return pts;
+}
+
+Dictionary TextureUploader::latch_native_xr_frame_state() {
+#ifdef __ANDROID__
+    bool pending=false;
+    {
+        std::lock_guard<std::mutex> lock(gles_surface_mutex_);
+        if (!gles_surface_ready_ || !native_direct_mode_.load() || browser_open_dispatched_.load() ||
+                !gles_surface_owner_context_ || reinterpret_cast<void *>(eglGetCurrentContext())!=gles_surface_owner_context_) {
+            frame_timing_trace_->record(FrameTimingTrace::XrLateLatchUnavailable,1);
+            return Dictionary();
+        }
+        // Poll once at each XR copy in exclusive mode. A release notification
+        // is not a Surface readiness notification: retrying each XR frame also
+        // covers a buffer that became ready after the previous poll. No wait,
+        // extra queue or delay target is introduced by this experiment.
+        pending=xr_owned_latch_.load() || gles_update_queued_;
+    }
+    // Called on the SurfaceTexture's owning Godot GL context, immediately
+    // before native XR switches to its shared context. No waits or buffering.
+    frame_timing_trace_->record(FrameTimingTrace::XrLateLatchCheck,pending ? 1 : 0);
+    if (pending) _render_thread_update_android_gles_texture_impl(true);
+    return consume_native_xr_frame_state();
+#else
+    return Dictionary();
+#endif
+}
+
+Dictionary TextureUploader::consume_native_xr_frame_state() {
+    Dictionary state;
+#ifdef __ANDROID__
+    PackedFloat32Array matrix;
+    matrix.resize(16);
+    std::lock_guard<std::mutex> lock(gles_surface_mutex_);
+    if(!gles_surface_ready_)return state;
+    memcpy(matrix.ptrw(),gles_last_transform_matrix_,sizeof(gles_last_transform_matrix_));
+    state["matrix"]=matrix;
+    // Capture these after any AI capture-buffer reallocation in this latch.
+    // The consumer must not draw with a guide ID saved earlier by GDScript.
+    state["depth_guide_texture_id"]=static_cast<int64_t>(gles_depth_texture_);
+    state["color_transfer_type"]=current_color_transfer_type_.load();
+    state["fence"]=static_cast<int64_t>(reinterpret_cast<uint64_t>(gles_oes_ready_fence_));
+    gles_oes_ready_fence_=nullptr;
+#endif
+    return state;
+}
+
+void TextureUploader::sample_rendered_frame() {
+    frame_timing_trace_->record(FrameTimingTrace::RenderPostDraw,last_latched_pts_ns_.load());
+}
+
+Dictionary TextureUploader::end_frame_timing_trace() {
+    size_t dropped=0;
+    const auto snapshot=frame_timing_trace_->end(dropped);
+    auto *rs=RenderingServer::get_singleton();
+    const auto callback=callable_mp(this,&TextureUploader::sample_rendered_frame);
+    if(rs && rs->is_connected("frame_post_draw",callback)) rs->disconnect("frame_post_draw",callback);
+    Array rows;
+    for(const auto &row:snapshot) {
+        Array values;
+        for(auto value:row) values.push_back(value);
+        rows.push_back(values);
+    }
+    Dictionary result;
+    result["columns"]=Array::make("stage","steady_ns","pts_ns");
+    result["stages"]=Array::make("unused","codec_output_available","surface_release_call","texture_latched","app_sample","render_post_draw","xr_source_sample","xr_layer_frame","xr_predicted_display_time","xr_predicted_display_period","presentation_gate_watchdog_fallback","xr_late_latch_check","xr_late_latch_unavailable","codec_output_discarded","android_display_callback","unused15","unused16","unused17","surface_timestamp_assigned","display_worker_busy","display_pacing_fallback");
+    result["unresolved_surface_timestamp_stage"]=98;
+    result["xr_time_domain"]="Stage 8 payload is OpenXR XrTime; do not subtract from steady_ns or media PTS without explicit clock conversion";
+    result["rows"]=rows;
+    result["dropped"]=(int64_t)dropped;
+    result["measurement"]="CPU decode/release/latch timing, not physical panel scanout";
+    return result;
+}
+
 void TextureUploader::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("set_frame_paced_gles","enabled"), &TextureUploader::set_frame_paced_gles);
+    ClassDB::bind_method(D_METHOD("get_frame_paced_gles"), &TextureUploader::get_frame_paced_gles);
+    ClassDB::bind_method(D_METHOD("begin_frame_timing_trace"), &TextureUploader::begin_frame_timing_trace);
+    ClassDB::bind_method(D_METHOD("end_frame_timing_trace"), &TextureUploader::end_frame_timing_trace);
+    ClassDB::bind_method(D_METHOD("sample_latched_frame"), &TextureUploader::sample_latched_frame);
+    ClassDB::bind_method(D_METHOD("sample_native_xr_frame","stage","pts"), &TextureUploader::sample_native_xr_frame);
+    ClassDB::bind_method(D_METHOD("consume_native_xr_frame_state"), &TextureUploader::consume_native_xr_frame_state);
+    ClassDB::bind_method(D_METHOD("latch_native_xr_frame_state"), &TextureUploader::latch_native_xr_frame_state);
+    ClassDB::bind_method(D_METHOD("get_xr_owned_latch"), &TextureUploader::get_xr_owned_latch);
+    ClassDB::bind_method(D_METHOD("set_xr_owned_latch", "enabled"), &TextureUploader::set_xr_owned_latch);
     ClassDB::bind_method(D_METHOD("start_browser_prototype", "width", "height"), &TextureUploader::start_browser_prototype, DEFVAL(1920), DEFVAL(1080));
     ClassDB::bind_method(D_METHOD("resize_browser_prototype", "width", "height"), &TextureUploader::resize_browser_prototype);
     ClassDB::bind_method(D_METHOD("get_browser_surface_size"), &TextureUploader::get_browser_surface_size);

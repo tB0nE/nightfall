@@ -1,5 +1,16 @@
 extends SceneTree
 
+class LatchBackend extends RefCounted:
+	var owned := false
+	func get_xr_owned_latch() -> bool: return owned
+
+class VideoMain extends Node3D:
+	var settings := AppSettings.new()
+	var stream_backend := LatchBackend.new()
+	var is_streaming := true
+	var browser := false
+	func browser_content_active() -> bool: return browser
+
 class FakeMain:
 	extends Node3D
 	var layout: ScreenLayout = null
@@ -23,6 +34,26 @@ class RendererPolicy extends NativeXrRendererManager:
 		active = false
 
 func _init():
+	# Live video may receive a render-thread frame after the main-thread flag.
+	assert(NativeXrRendererManager.continuous_redraw_allowed(true, false, false, false))
+	# Repeated writes must not advance retained colour history or turn idle
+	# browser pages into a continuously redrawn video source.
+	assert(not NativeXrRendererManager.continuous_redraw_allowed(true, false, true, false))
+	assert(not NativeXrRendererManager.continuous_redraw_allowed(true, true, false, false))
+	assert(not NativeXrRendererManager.continuous_redraw_allowed(false, false, false, false))
+	assert(not NativeXrRendererManager.continuous_redraw_allowed(true, false, false, true))
+	var video := VideoMain.new()
+	video.settings.host.ai_3d_speed = 3
+	var manager := NativeXrRendererManager.new(video)
+	assert(not manager.continuous_video_redraw())
+	video.stream_backend.owned = true
+	assert(manager.continuous_video_redraw(), "Late-owned AI must redraw even when the early frame flag misses an update")
+	video.settings.host.ai_3d_depth_sync = true
+	assert(not manager.continuous_video_redraw())
+	video.settings.host.ai_3d_depth_sync = false
+	video.browser = true
+	assert(not manager.continuous_video_redraw())
+	video.free()
 	_test_screen_part()
 	var owner := FakeMain.new()
 	var transition := Transition.new()

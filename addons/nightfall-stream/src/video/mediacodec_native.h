@@ -13,6 +13,11 @@
 #include <mutex>
 #include <string>
 #include <vector>
+#include <memory>
+#include "frame_timing_trace.h"
+#include "presentation_gate.h"
+#include "display_pacing_queue.h"
+#include "android_display_pacer.h"
 
 namespace godot {
 
@@ -28,7 +33,7 @@ struct NativeDecodedFrame {
 
 // Owns the asynchronous MediaCodec/ImageReader protocol. NDK callbacks only
 // publish events; the decode thread remains the sole consumer of frames.
-class AndroidMediaCodec {
+class AndroidMediaCodec : public std::enable_shared_from_this<AndroidMediaCodec> {
 public:
     using EventNotifier = std::function<void()>;
 
@@ -39,6 +44,8 @@ public:
     };
 
     AndroidMediaCodec();
+    // Set before init starts callbacks; shared ownership spans codec shutdown.
+    void set_timing_trace(std::shared_ptr<FrameTimingTrace> trace) { timing_trace_=std::move(trace); }
     ~AndroidMediaCodec();
 
     bool init(const char *mime, int width, int height, int frame_rate, bool cpu_readback,
@@ -53,6 +60,13 @@ public:
     // Pops one callback-produced frame. This is a single-consumer interface;
     // timeout_us may be zero for a non-blocking drain.
     bool dequeue_frame(NativeDecodedFrame &out_frame, int64_t timeout_us = 5000);
+    bool configure_presentation_gate(bool enabled);
+    void tick_presentation_gate(int64_t target, int64_t period);
+    bool configure_display_pacing(bool enabled, int queue_capacity = 2, bool xr_clock = false);
+    int get_display_pacing_clock();
+    void tick_xr_pacing();
+    int get_display_pacing_capacity();
+    bool is_display_pacing_active();
 
     // Releases both the acquired ImageReader slot and the explicit AHB ref.
     void release_frame(NativeDecodedFrame &frame);
@@ -67,13 +81,28 @@ public:
     const std::string &get_name() const { return codec_name_; }
 
 private:
+    std::shared_ptr<FrameTimingTrace> timing_trace_;
+    PresentationGate presentation_gate_; // Guarded by event_mutex_.
     struct OutputEvent {
         size_t index = 0;
         AMediaCodecBufferInfo info{};
         int width = 0;
         int height = 0;
         bool rendered = false;
+        int64_t ready_ns = 0;
+        int64_t surface_time_ns = 0;
     };
+    DisplayPacingQueue<OutputEvent> display_queue_;
+    std::optional<OutputEvent> display_selected_;
+    std::deque<OutputEvent> display_discarded_;
+    AndroidDisplayPacer display_pacer_;
+    std::mutex display_control_mutex_;
+    bool display_xr_clock_=false;
+    bool display_pacing_enabled_=false; // Guarded by event_mutex_.
+    int frame_rate_=60;
+    int64_t display_start_ns_=0,last_display_tick_ns_=0;
+    void _display_tick(int64_t frame_time);
+    void _disable_display_pacing_locked();
 
     static void _on_async_input_available(AMediaCodec *codec, void *userdata,
                                           int32_t index);

@@ -1,6 +1,25 @@
 class_name NativeXrRendererManager
 extends RefCounted
 
+# Local development override: -1 uses the production policy, 0 gates on the
+# early new-frame flag, 1 redraws each render tick. Never persisted.
+var diagnostic_redraw_override := -1
+var pacing_policy = preload("res://src/stream_pacing_policy.gd").new()
+
+static func continuous_redraw_allowed(streaming: bool, browser: bool, retained_depth_sync: bool, ai_3d: bool) -> bool:
+	return streaming and not browser and not retained_depth_sync and not ai_3d
+
+func continuous_video_redraw() -> bool:
+	if diagnostic_redraw_override >= 0:
+		return diagnostic_redraw_override == 1
+	# A display-paced AI/HDR stream owns texture latching at each XR copy.
+	# Do not gate that copy on the earlier main-thread new-frame snapshot.
+	var backend = main.get("stream_backend")
+	if backend != null and backend.has_method("get_xr_owned_latch") and backend.get_xr_owned_latch():
+		return main.is_streaming and not main.browser_content_active() and not main.settings.host.ai_3d_depth_sync
+	return continuous_redraw_allowed(main.is_streaming, main.browser_content_active(),
+		main.settings.host.ai_3d_depth_sync, main.settings.host.ai_3d_speed != 0)
+
 # Production bridge for the Android/GLES composition-layer renderer. The
 # legacy Godot viewport path remains live as a fallback (independent browser
 # screens, PyroWave, raw/input depth diagnostics). Further stream screens are
@@ -363,9 +382,18 @@ func _disable_legacy_video() -> void:
 
 func process_frame(new_frame: bool) -> void:
 	refresh()
+	pacing_policy.update(self)
 	_process_stats_upload()
 	_process_ambient_sample()
-	if not active or (not new_frame and not _force_redraw):
+	var continuous := active and continuous_video_redraw()
+	if renderer and renderer.has_method("set_frame_source_callback"):
+		renderer.set_frame_source_callback(main.stream_backend.native_frame_source_callback() \
+			if continuous and not main.browser_content_active() else Callable())
+	# Decoder/render-thread updates may arrive after the main-thread new_frame
+	# snapshot. For live OES video, let the later XR copy sample that texture on
+	# every render tick. AI 3D, retained depth-sync colour and browsers keep
+	# their gate: the AI-on trial did not show the flat-video benefit.
+	if not active or (not new_frame and not _force_redraw and not continuous):
 		return
 	var source = main.primary_capture_source()
 	var oes_id: int = source.get_oes_texture_id()
@@ -492,6 +520,7 @@ func _process_stats_upload() -> void:
 	_force_redraw = true
 
 func set_presentation_suspended(value: bool) -> bool:
+	if value: pacing_policy.stop(self)
 	if renderer and not renderer.has_method("set_presentation_suspended"):
 		return false
 	presentation_suspended = value
@@ -500,6 +529,7 @@ func set_presentation_suspended(value: bool) -> bool:
 	return true
 
 func deactivate(restore_legacy: bool) -> void:
+	pacing_policy.stop(self)
 	if main.browser_content_active():
 		main.browser_prototype.uploader.set_native_direct_mode(false)
 	if main.stream_backend:

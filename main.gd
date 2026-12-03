@@ -537,6 +537,7 @@ var _ui_3d_edge_alignment_btn: Button
 var _ui_3d_contour_cleanup_btn: Button
 var _ui_3d_reset_btn: Button
 var _ui_res_btn: Button
+var _ui_pacing_btn: Button
 var _ui_fps_btn: Button
 var _ui_bitrate_btn: Button
 var _ui_ctrl_type_btn: Button
@@ -2505,6 +2506,7 @@ func _process(delta):
 	if welcome_screen: welcome_screen.process_auto_xr(delta)
 	pcvr_test.process_standby(delta)
 	pcvr_handover.process(delta)
+	if native_xr_renderer: native_xr_renderer.pacing_policy.update(native_xr_renderer)
 	if ui_visible: ui_controller.process_pcvr_menu(delta)
 	if pcvr_handover.menu_only and not pcvr_handover.blocks_workspace():
 		# Settings-only presentation must not run ordinary screen/ambient/grab
@@ -2520,6 +2522,11 @@ func _process(delta):
 		_update_laser_layers()
 		return
 	if pcvr_test.is_exclusive() or pcvr_handover.blocks_workspace():
+		if pcvr_handover.pinned_overlay_visible() and is_streaming:
+			if browser_prototype: browser_prototype.process()
+			if screen_sources: screen_sources.process_secondary_browsers()
+			if depth_estimator: depth_estimator.process(delta)
+			_process_stats(delta)
 		if pcvr_test.is_exclusive(): pcvr_test.process(delta)
 		_log_flush_timer += delta
 		if _log_flush_timer >= 2.0:

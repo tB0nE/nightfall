@@ -169,6 +169,8 @@ func load_host_state(ip: String):
 
 func sync_ui_to_settings(apply_runtime: bool = true):
 	if main.ui_controller:
+		main.ui_controller.update_option_btn(main._ui_pacing_btn, "On" if main.settings.balanced_pacing else "Off")
+	if main.ui_controller:
 		main.ui_controller.update_option_btn(main._ui_grip_scroll_btn, "On" if main.settings.grip_scroll_enabled else "Off")
 		main.ui_controller.update_option_btn(main._ui_extended_bitrate_btn, "On" if main.settings.extended_bitrate_limits else "Off")
 	# Opening the menu only needs fresh labels. Reapplying shaders, ambient

@@ -1,6 +1,7 @@
 class_name ScreenShortcutBar
 extends RefCounted
 
+const ACTION_PIN: StringName = &"pcvr_pin"
 const ACTION_SBS: StringName = &"sbs"
 const ACTION_PAD: StringName = &"pad"
 const ACTION_MENU: StringName = &"menu"
@@ -8,10 +9,11 @@ const ACTION_KEYBOARD: StringName = &"keyboard"
 const ACTION_MIC: StringName = &"mic"
 const ACTION_AI_3D: StringName = &"ai_3d"
 
-const ACTIONS: Array[StringName] = [ACTION_SBS, ACTION_PAD, ACTION_MENU, ACTION_KEYBOARD, ACTION_MIC, ACTION_AI_3D]
-# Three each side of the grab bar, left to right.
-const VISIBLE_ACTIONS: Array[StringName] = [ACTION_MIC, ACTION_PAD, ACTION_KEYBOARD, ACTION_SBS, ACTION_AI_3D, ACTION_MENU]
+const ACTIONS: Array[StringName] = [ACTION_SBS, ACTION_PAD, ACTION_MENU, ACTION_KEYBOARD, ACTION_MIC, ACTION_AI_3D, ACTION_PIN]
+# Three each side of the grab bar, plus a contextual PCVR pin on the left.
+const VISIBLE_ACTIONS: Array[StringName] = [ACTION_PIN, ACTION_MIC, ACTION_PAD, ACTION_KEYBOARD, ACTION_SBS, ACTION_AI_3D, ACTION_MENU]
 const ICONS := {
+	ACTION_PIN: preload("res://src/assets/screen_shortcuts/pin.svg"),
 	ACTION_SBS: preload("res://src/assets/screen_shortcuts/sbs.svg"),
 	ACTION_PAD: preload("res://src/assets/screen_shortcuts/pad.svg"),
 	ACTION_MENU: preload("res://src/assets/screen_shortcuts/menu.svg"),
@@ -43,14 +45,14 @@ const BACKDROP_SHADER := preload("res://src/shaders/rounded_rect.gdshader")
 
 # All dimensions scale with screen width. The composition viewport uses the
 # same normalized layout, so its visuals stay aligned with these hit targets.
-const STRIP_WIDTH_RATIO := 0.46
+const STRIP_WIDTH_RATIO := 0.56
 const STRIP_HEIGHT_RATIO := 0.046
 const BAR_WIDTH_RATIO := 0.134
 const BAR_HEIGHT_RATIO := 0.009
 const ICON_SIZE_RATIO := 0.036
 const ICON_GAP_RATIO := 0.014
 const HIT_SIZE_RATIO := 0.044
-const COMP_VIEWPORT_SIZE := Vector2i(981, 98)
+const COMP_VIEWPORT_SIZE := Vector2i(1193, 98)
 const HIDE_DELAY_SECONDS := 0.5
 const GRAB_REVEAL_SECONDS := 0.1
 const BUTTON_REVEAL_SECONDS := 0.2
@@ -271,8 +273,16 @@ func controls_are_revealed(screen: VRScreen) -> bool:
 func set_hover(action: StringName) -> void:
 	hovered_action = action
 
+func action_available(action: StringName) -> bool:
+	if action != ACTION_PIN: return true
+	var handover = main.get("pcvr_handover")
+	return handover != null and handover.state == PCVRWorkspaceHandover.State.ACTIVE and handover.desktop_visible
+
 func invoke(action: StringName) -> void:
+	if not action_available(action): return
 	match action:
+		ACTION_PIN:
+			main.pcvr_handover.toggle_desktop_pin()
 		ACTION_SBS:
 			# The grab-bar icon is a quick on/off switch. The menu control still
 			# cycles Stretch/Crop when the user wants to choose a mode.
@@ -323,6 +333,9 @@ func refresh_visuals(screen: VRScreen) -> void:
 			backdrop.visible = show
 			changed = true
 	for action in VISIBLE_ACTIONS:
+		var action_show = show and action_available(action)
+		var area = screen.shortcut_areas.get(action) as Area3D
+		if area and action == ACTION_PIN: area.collision_layer = 2 if action_show else 0
 		var active = _is_active(action)
 		var color: Color
 		if active:
@@ -331,13 +344,13 @@ func refresh_visuals(screen: VRScreen) -> void:
 			color = HOVER_COLOR if action == hovered_action else IDLE_COLOR
 		var icon = screen.shortcut_buttons.get(action) as MeshInstance3D
 		if icon and icon.material_override:
-			icon.visible = show
+			icon.visible = action_show
 			if icon.material_override.albedo_color != color:
 				icon.material_override.albedo_color = color
 		var comp_icon = screen.comp_shortcut_icons.get(action) as TextureRect
 		if comp_icon:
-			if comp_icon.visible != show:
-				comp_icon.visible = show
+			if comp_icon.visible != action_show:
+				comp_icon.visible = action_show
 				changed = true
 			if comp_icon.modulate != color:
 				comp_icon.modulate = color
@@ -373,6 +386,8 @@ func log_hit(screen: VRScreen, action: StringName, world_hit: Vector3) -> void:
 
 func _is_active(action: StringName) -> bool:
 	match action:
+		ACTION_PIN:
+			return action_available(action) and main.pcvr_handover.desktop_pinned
 		ACTION_SBS:
 			return main.settings.host.sbs_mode > 0
 		ACTION_PAD:
@@ -393,7 +408,7 @@ func _mic_live() -> bool:
 ## The backdrop's size as fractions of the screen width: the six icons plus
 ## padding. It fits inside the strip, so the composition viewport holds it.
 static func backdrop_size_ratio() -> Vector2:
-	var half_width = _action_x_ratio(ACTION_MENU) + ICON_SIZE_RATIO * 0.5 + BACKDROP_PAD_RATIO * 2.0
+	var half_width = absf(_action_x_ratio(ACTION_PIN)) + ICON_SIZE_RATIO * 0.5 + BACKDROP_PAD_RATIO * 2.0
 	return Vector2(half_width * 2.0, ICON_SIZE_RATIO + BACKDROP_PAD_RATIO * 2.0)
 
 func _make_backdrop_mesh() -> MeshInstance3D:
@@ -416,6 +431,8 @@ static func _action_x_ratio(action: StringName) -> float:
 	var near = BAR_WIDTH_RATIO * 0.5 + ICON_GAP_RATIO + ICON_SIZE_RATIO * 0.5
 	var step = ICON_SIZE_RATIO + ICON_GAP_RATIO
 	match action:
+		ACTION_PIN:
+			return -near - step * 3.0
 		ACTION_MIC:
 			return -near - step * 2.0
 		ACTION_PAD:

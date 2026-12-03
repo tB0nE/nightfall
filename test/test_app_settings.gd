@@ -109,11 +109,13 @@ func _test_app_persistence_round_trip() -> void:
 	source.idle_timeout_min = 60
 	source.pipewire_restore_token = "restore"
 	var config := ConfigFile.new()
+	source.balanced_pacing = true
 	SettingsPersistence.write_app(config, source)
 	assert(config.get_value("meta", "settings_version") == AppSettings.APP_STATE_VERSION)
 
 	var loaded := AppSettings.new()
 	SettingsPersistence.read_app(config, loaded, true, [0, 6, 7])
+	assert(loaded.balanced_pacing)
 	assert(loaded.android_audio_output == 1)
 	assert(loaded.browser_resolution == 1)
 	assert(not loaded.bezel_enabled)
