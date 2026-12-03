@@ -1,0 +1,461 @@
+diff --git a/app/src/main/java/com/limelight/Game.java b/app/src/main/java/com/limelight/Game.java
+index 222e2ab7..e4a93b8e 100644
+--- a/app/src/main/java/com/limelight/Game.java
++++ b/app/src/main/java/com/limelight/Game.java
+@@ -296,6 +296,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
+ 
+         // Read the stream preferences
+         prefConfig = PreferenceConfiguration.readPreferences(this);
++        com.limelight.binding.video.PacingProbe.configure(this, prefConfig);
+         tombstonePrefs = Game.this.getSharedPreferences("DecoderTombstone", 0);
+         doffHold = new XrDoffHold(prefConfig.vrDoffGrace, new XrDoffHold.Owner() {
+             @Override
+diff --git a/app/src/main/java/com/limelight/binding/video/MediaCodecDecoderRenderer.java b/app/src/main/java/com/limelight/binding/video/MediaCodecDecoderRenderer.java
+index 48852d93..b5d7275d 100644
+--- a/app/src/main/java/com/limelight/binding/video/MediaCodecDecoderRenderer.java
++++ b/app/src/main/java/com/limelight/binding/video/MediaCodecDecoderRenderer.java
+@@ -1037,6 +1037,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
+             return;
+         }
+ 
++        PacingProbe.event(14, frameTimeNanos);
+         frameTimeNanos -= activity.getWindowManager().getDefaultDisplay().getAppVsyncOffsetNanos();
+ 
+         // Don't render unless a new frame is due. This prevents microstutter when streaming
+@@ -1052,7 +1053,10 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
+             Integer nextOutputBuffer = outputBufferQueue.poll();
+             if (nextOutputBuffer != null) {
+                 try {
++                    long pacingReleasedPts = PacingProbe.identity(nextOutputBuffer);
++                    PacingProbe.schedule(nextOutputBuffer, frameTimeNanos);
+                     videoDecoder.releaseOutputBuffer(nextOutputBuffer, frameTimeNanos);
++                    PacingProbe.event(2, pacingReleasedPts);
+ 
+                     lastRenderedFrameTimeNanos = frameTimeNanos;
+                     activeWindowVideoStats.totalFramesRendered++;
+@@ -1108,6 +1112,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
+                         // Try to output a frame
+                         int outIndex = videoDecoder.dequeueOutputBuffer(info, 50000);
+                         if (outIndex >= 0) {
++                            PacingProbe.output(outIndex, info.presentationTimeUs);
+                             long presentationTimeUs = info.presentationTimeUs;
+                             int lastIndex = outIndex;
+ 
+@@ -1117,7 +1122,9 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
+                             if (prefs.framePacing != PreferenceConfiguration.FRAME_PACING_BALANCED) {
+                                 // Get the last output buffer in the queue
+                                 while ((outIndex = videoDecoder.dequeueOutputBuffer(info, 0)) >= 0) {
++                                    PacingProbe.output(outIndex, info.presentationTimeUs);
+                                     videoDecoder.releaseOutputBuffer(lastIndex, false);
++                                    PacingProbe.release(lastIndex, false);
+ 
+                                     numFramesOut++;
+ 
+@@ -1125,18 +1132,23 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
+                                     presentationTimeUs = info.presentationTimeUs;
+                                 }
+ 
++                                long pacingReleasedPts = PacingProbe.identity(lastIndex);
+                                 if (prefs.framePacing == PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS ||
+                                         prefs.framePacing == PreferenceConfiguration.FRAME_PACING_CAP_FPS) {
+                                     // In max smoothness or cap FPS mode, we want to never drop frames
+                                     // Use a PTS that will cause this frame to never be dropped
++                                    PacingProbe.schedule(lastIndex, 0);
+                                     videoDecoder.releaseOutputBuffer(lastIndex, 0);
+                                 }
+                                 else {
+                                     // Use a PTS that will cause this frame to be dropped if another comes in within
+                                     // the same V-sync period
+-                                    videoDecoder.releaseOutputBuffer(lastIndex, System.nanoTime());
++                                    long renderTimestampNs = System.nanoTime();
++                                    PacingProbe.schedule(lastIndex, renderTimestampNs);
++                                    videoDecoder.releaseOutputBuffer(lastIndex, renderTimestampNs);
+                                 }
+ 
++                                PacingProbe.event(2, pacingReleasedPts);
+                                 activeWindowVideoStats.totalFramesRendered++;
+                             }
+                             else {
+@@ -1150,7 +1162,9 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
+                                 // refresh rate).
+                                 if (outputBufferQueue.size() == OUTPUT_BUFFER_QUEUE_LIMIT) {
+                                     try {
+-                                        videoDecoder.releaseOutputBuffer(outputBufferQueue.take(), false);
++                                        int discarded = outputBufferQueue.take();
++                                        videoDecoder.releaseOutputBuffer(discarded, false);
++                                        PacingProbe.release(discarded, false);
+                                     } catch (InterruptedException e) {
+                                         // We're shutting down, so we can just drop this buffer on the floor
+                                         // and it will be reclaimed when the codec is released.
+diff --git a/app/src/main/java/com/limelight/binding/video/XrRenderer.java b/app/src/main/java/com/limelight/binding/video/XrRenderer.java
+index 52cdb828..a053c7e2 100644
+--- a/app/src/main/java/com/limelight/binding/video/XrRenderer.java
++++ b/app/src/main/java/com/limelight/binding/video/XrRenderer.java
+@@ -487,7 +487,7 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
+     private native void nativeEndFrame(long ctx, boolean newFrame, float[] texMatrix,
+                                        float distance, float quadWidth, float curvature,
+                                        boolean headLocked, float separation, boolean eyeSwap,
+-                                       boolean passthrough);
++                                       boolean passthrough, long pacingSourcePts, long[] pacingState);
+     private native void nativeUpdateInput(long ctx, float distance, float quadWidth,
+                                           float curvature, boolean headLocked,
+                                           boolean pointerEnabled, boolean gazeEnabled,
+@@ -1096,6 +1096,8 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
+         // up, the live one is from before it went off, and its age says how
+         // long the 3D was off rather than how far behind the depth is.
+         long stereoBackNs = 0;
++        long pacingPts = 0;
++        long[] pacingState = new long[6];
+ 
+         while (!stopping) {
+             int r = nativeWaitBeginFrame(nativeCtx);
+@@ -1158,6 +1160,9 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
+             boolean newFrame = pendingFrames.getAndSet(0) > 0;
+             if (newFrame) {
+                 surfaceTexture.updateTexImage();
++                if (PacingProbe.enabled()) {
++                    pacingPts = PacingProbe.latch(surfaceTexture.getTimestamp());
++                }
+                 surfaceTexture.getTransformMatrix(texMatrix);
+ 
+                 if (depthReady && stereoOn) {
+@@ -1282,7 +1287,9 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
+             }
+ 
+             nativeEndFrame(nativeCtx, newFrame, texMatrix, distance, quadWidth, curvature,
+-                    headLocked, separation, eyeSwap, passthroughOn);
++                    headLocked, separation, eyeSwap, passthroughOn, pacingPts,
++                    PacingProbe.enabled() ? pacingState : null);
++            if (PacingProbe.enabled()) PacingProbe.frame(pacingState);
+         }
+         return false;
+     }
+diff --git a/app/src/main/jni/xr-renderer/xr_gl.c b/app/src/main/jni/xr-renderer/xr_gl.c
+index f32cd0a8..dc2a7271 100644
+--- a/app/src/main/jni/xr-renderer/xr_gl.c
++++ b/app/src/main/jni/xr-renderer/xr_gl.c
+@@ -626,7 +626,12 @@ void renderVideoFrame(XrCtx* ctx, const float* texMatrix, float separation) {
+     glBindFramebuffer(GL_FRAMEBUFFER, 0);
+ 
+     XrSwapchainImageReleaseInfo releaseInfo = { XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO };
+-    xrReleaseSwapchainImage(ctx->swapchain, &releaseInfo);
++    XrResult pacingRelease = xrReleaseSwapchainImage(ctx->swapchain, &releaseInfo);
++    if (XR_SUCCEEDED(pacingRelease)) {
++        ctx->pacingCopiedPts = ctx->pacingSourcePts;
++        ctx->pacingCopySequence++;
++        ctx->pacingCopyNs = nowNs();
++    }
+     // What the layers show from here on
+     ctx->drawnEyes = eyes;
+ 
+diff --git a/app/src/main/jni/xr-renderer/xr_layers.c b/app/src/main/jni/xr-renderer/xr_layers.c
+index 87c6544d..aa091354 100644
+--- a/app/src/main/jni/xr-renderer/xr_layers.c
++++ b/app/src/main/jni/xr-renderer/xr_layers.c
+@@ -1403,12 +1403,14 @@ Java_com_limelight_binding_video_XrRenderer_nativeEndFrame(JNIEnv* env, jobject
+                                                            jfloat distance, jfloat quadWidth,
+                                                            jfloat curvature, jboolean headLocked,
+                                                            jfloat separation, jboolean eyeSwap,
+-                                                           jboolean passthrough) {
++                                                           jboolean passthrough, jlong pacingSourcePts,
++                                                           jlongArray pacingState) {
+     XrCtx* ctx = (XrCtx*)(intptr_t)handle;
+     if (ctx == NULL) {
+         return;
+     }
+ 
++    ctx->pacingSourcePts = pacingSourcePts;
+     ctx->passthrough = passthrough;
+     ctx->prefCurvature = curvature;
+     pollCaptureRequest(ctx);
+@@ -1618,6 +1620,14 @@ Java_com_limelight_binding_video_XrRenderer_nativeEndFrame(JNIEnv* env, jobject
+ 
+     endInfo.layerCount = layers.count;
+     endInfo.layers = layers.order;
+-    checkXr(xrEndFrame(ctx->session, &endInfo), "xrEndFrame");
++    XrResult pacingEnd = xrEndFrame(ctx->session, &endInfo);
++    checkXr(pacingEnd, "xrEndFrame");
++    if (pacingState != NULL) {
++        jlong values[6] = {ctx->predictedDisplayTime, ctx->displayPeriodNs,
++            ctx->pacingCopiedPts,
++            XR_SUCCEEDED(pacingEnd) && !splashUp && ctx->everRendered && ctx->shouldRender,
++            ctx->pacingCopySequence, ctx->pacingCopyNs};
++        (*env)->SetLongArrayRegion(env, pacingState, 0, 6, values);
++    }
+     displayFrameEnded(ctx);
+ }
+diff --git a/app/src/main/jni/xr-renderer/xr_renderer.h b/app/src/main/jni/xr-renderer/xr_renderer.h
+index 9bc49b36..6a8c74f8 100644
+--- a/app/src/main/jni/xr-renderer/xr_renderer.h
++++ b/app/src/main/jni/xr-renderer/xr_renderer.h
+@@ -872,6 +872,7 @@ typedef struct {
+     XrTime predictedDisplayTime;
+     int shouldRender;
+     int everRendered;
++    int64_t pacingSourcePts, pacingCopiedPts, pacingCopySequence, pacingCopyNs;
+     // Frames submitted while focused. Passthrough waits for the first one, see
+     // the blend mode choice in nativeEndFrame.
+     int focusedFrames;
+diff --git a/app/src/main/java/com/limelight/binding/video/PacingRecorder.java b/app/src/main/java/com/limelight/binding/video/PacingRecorder.java
+new file mode 100755
+index 00000000..4f8e9639
+--- /dev/null
++++ b/app/src/main/java/com/limelight/binding/video/PacingRecorder.java
+@@ -0,0 +1,34 @@
++package com.limelight.binding.video;
++
++/** Bounded CPU event recorder. Media PTS and XrTime are opaque identities. */
++public final class PacingRecorder {
++    private final long[] rows;
++    private int count, dropped;
++    private long start, end;
++    private boolean frozen;
++    public PacingRecorder(int capacity) { rows = new long[capacity * 3]; }
++    public synchronized void window(long start, long end) {
++        if (this.end != 0 || end <= start) throw new IllegalStateException("invalid window");
++        this.start = start; this.end = end;
++    }
++    public synchronized void record(long stage, long now, long value) {
++        if (frozen || end == 0 || now < start || now >= end) return;
++        if (count * 3 == rows.length) { dropped++; return; }
++        int offset = count++ * 3;
++        rows[offset] = stage; rows[offset + 1] = now; rows[offset + 2] = value;
++    }
++    public synchronized boolean due(long now) { return !frozen && end != 0 && now >= end; }
++    public synchronized Snapshot freeze() {
++        if (frozen) return null;
++        frozen = true;
++        return new Snapshot(rows, count, dropped, start, end);
++    }
++    public static final class Snapshot {
++        public final long[] rows;
++        public final int count, dropped;
++        public final long start, end;
++        Snapshot(long[] rows, int count, int dropped, long start, long end) {
++            this.rows=rows; this.count=count; this.dropped=dropped; this.start=start; this.end=end;
++        }
++    }
++}
+diff --git a/app/src/main/java/com/limelight/binding/video/PacingProbe.java b/app/src/main/java/com/limelight/binding/video/PacingProbe.java
+new file mode 100755
+index 00000000..5ed8c6f3
+--- /dev/null
++++ b/app/src/main/java/com/limelight/binding/video/PacingProbe.java
+@@ -0,0 +1,157 @@
++package com.limelight.binding.video;
++
++import android.content.Context;
++import android.app.Activity;
++import com.limelight.Game;
++import com.limelight.LimeLog;
++import com.limelight.preferences.PreferenceConfiguration;
++import java.io.*;
++import java.util.Properties;
++import java.util.concurrent.atomic.AtomicLongArray;
++
++/** Local measurement build only. No file means no overrides and no recording. */
++public final class PacingProbe {
++    private static volatile PacingProbe current;
++    private final PacingRecorder recorder;
++    private final AtomicLongArray bufferPts = new AtomicLongArray(1024);
++    private final File directory;
++    private final Properties metadata;
++    private final String tag;
++    private final int warmup, seconds;
++    private volatile boolean finished;
++    private boolean started;
++    private long lastCopySequence=-1;
++    private final PacingIdentities identities=new PacingIdentities(1024);
++
++    private PacingProbe(File directory, Properties props, PreferenceConfiguration prefs) {
++        this.directory=directory; metadata=props;
++        tag=props.getProperty("tag", "capture");
++        if (!tag.matches("[A-Za-z0-9_-]{1,60}")) throw new IllegalArgumentException("invalid tag");
++        seconds=Integer.parseInt(props.getProperty("seconds", "180"));
++        warmup=Integer.parseInt(props.getProperty("warmup", "20"));
++        if (seconds<5 || seconds>180 || warmup<5 || warmup>120) throw new IllegalArgumentException("invalid duration");
++        int fps=Integer.parseInt(props.getProperty("fps", "120"));
++        if (fps!=60 && fps!=72 && fps!=90 && fps!=120) throw new IllegalArgumentException("invalid fps");
++        String pacing=props.getProperty("frame_pacing", "balanced");
++        if (!pacing.equals("balanced") && !pacing.equals("latency")) throw new IllegalArgumentException("invalid pacing");
++        prefs.fps=fps; prefs.width=2560; prefs.height=1440; prefs.bitrate=40000;
++        prefs.enableHdr=false; prefs.enableVrMode=true; prefs.enablePerfOverlay=false;
++        prefs.vrDepthMode=XrShared.DEPTH_MODE_OFF;
++        prefs.videoFormat=PreferenceConfiguration.FormatOption.FORCE_HEVC;
++        prefs.framePacing=pacing.equals("balanced") ? PreferenceConfiguration.FRAME_PACING_BALANCED : PreferenceConfiguration.FRAME_PACING_MIN_LATENCY;
++        boolean enabled=Boolean.parseBoolean(props.getProperty("record", "true"));
++        recorder=enabled ? new PacingRecorder(524288) : null;
++        metadata.setProperty("width", "2560"); metadata.setProperty("height", "1440");
++        metadata.setProperty("bitrate_kbps", "40000"); metadata.setProperty("hdr", "false");
++        metadata.setProperty("ai_depth", "off"); metadata.setProperty("codec", "HEVC");
++        metadata.setProperty("measurement", "CPU event timestamps and submitted XR video image identity; not physical scanout");
++        LimeLog.info("PACING_PROBE_CONFIG tag="+tag+" fps="+fps+" pacing="+pacing+" record="+enabled);
++    }
++
++    public static void configure(Context context, PreferenceConfiguration prefs) {
++        current=null;
++        File dir=context.getExternalFilesDir(null);
++        if (dir==null) return;
++        File config=new File(dir,"pacing.properties");
++        if (!config.isFile()) return;
++        try (InputStream input=new FileInputStream(config)) {
++            Properties props=new Properties(); props.load(input);
++            current=new PacingProbe(dir,props,prefs);
++            // Match Nightfall's wired host IP and Meteor proxy path while
++            // retaining the paired host certificate and client identity.
++            if (props.getProperty("host")!=null && context instanceof Activity) {
++                String host=props.getProperty("host");
++                if (!host.equals("10.0.0.13")) throw new IllegalArgumentException("unexpected comparison host");
++                String route=props.getProperty("route","proxy");
++                if (!route.equals("proxy") && !route.equals("direct")) throw new IllegalArgumentException("unexpected comparison route");
++                int port=route.equals("proxy") ? 50989 : 49989;
++                ((Activity)context).getIntent().putExtra(Game.EXTRA_HOST,host)
++                    .putExtra(Game.EXTRA_PORT,port).putExtra(Game.EXTRA_HTTPS_PORT,port-5);
++                LimeLog.info("PACING_PROBE_ENDPOINT "+host+":"+port+" (existing pinned certificate retained)");
++            }
++        } catch (Exception error) { LimeLog.warning("PACING_PROBE_CONFIG_FAILED "+error); }
++    }
++    public static boolean enabled() { PacingProbe p=current; return p!=null && p.recorder!=null && !p.finished; }
++    public static void event(int stage,long value) {
++        PacingProbe p=current; if (p!=null && p.recorder!=null && !p.finished) p.recorder.record(stage,System.nanoTime(),value);
++    }
++    public static void output(int index,long ptsUs) {
++        PacingProbe p=current;
++        if (p==null || p.recorder==null || p.finished) return;
++        if (index<0 || index>=p.bufferPts.length()) { event(99,index); return; }
++        p.bufferPts.set(index,ptsUs*1000L); event(1,ptsUs*1000L);
++    }
++    public static void schedule(int index,long timestamp) {
++        PacingProbe p=current;
++        if(p==null || p.recorder==null || p.finished) return;
++        if(index>=0 && index<p.bufferPts.length()) p.identities.remember(timestamp,p.bufferPts.get(index));
++        event(18,timestamp);
++    }
++    public static long latch(long timestamp) {
++        PacingProbe p=current;
++        if(p==null || p.recorder==null || p.finished) return 0;
++        long pts=p.identities.resolve(timestamp);
++        event(17,timestamp);
++        event(pts>0?3:98,pts>0?pts:timestamp);
++        return pts;
++    }
++    public static long identity(int index) {
++        PacingProbe p=current;
++        return p!=null && p.recorder!=null && !p.finished && index>=0 && index<p.bufferPts.length() ? p.bufferPts.get(index) : 0;
++    }
++    public static void release(int index, boolean rendered) {
++        PacingProbe p=current;
++        if (p==null || p.recorder==null || p.finished) return;
++        if (index>=0 && index<p.bufferPts.length()) event(rendered?2:13,p.bufferPts.get(index));
++        else event(99,index);
++    }
++    // Native state: predicted XrTime, period, copied media PTS ns,
++    // visible video layer submitted successfully, copy sequence.
++    public static void frame(long[] state) {
++        PacingProbe p=current;
++        if (p==null || p.recorder==null || p.finished) return;
++        long now=System.nanoTime();
++        if (!p.started && state[2]>0 && state[3]!=0) {
++            p.started=true;
++            p.recorder.window(now+p.warmup*1000000000L,now+(p.warmup+p.seconds)*1000000000L);
++        }
++        p.recorder.record(8,now,state[0]); p.recorder.record(9,now,state[1]);
++        p.recorder.record(15,now,state[4]);
++        if (state[4]!=p.lastCopySequence) {
++            p.lastCopySequence=state[4];
++            p.recorder.record(6,state[5],state[2]);
++        }
++        if (state[3]!=0) {
++            p.recorder.record(7,now,state[2]);
++            p.recorder.record(5,now,state[2]);
++        }
++        else p.recorder.record(16,now,state[3]);
++        if (p.recorder.due(now)) p.finish();
++    }
++    private void finish() {
++        PacingRecorder.Snapshot snapshot=recorder.freeze();
++        if (snapshot==null) return;
++        finished=true;
++        new Thread(() -> {
++            try {
++                File temp=new File(directory,tag+".csv.tmp");
++                try (BufferedWriter out=new BufferedWriter(new FileWriter(temp),65536)) {
++                    out.write("stage,steady_ns,value\n");
++                    for(int i=0;i<snapshot.count;i++) {
++                        int n=i*3;
++                        out.write(snapshot.rows[n]+","+snapshot.rows[n+1]+","+snapshot.rows[n+2]+"\n");
++                    }
++                }
++                if (!temp.renameTo(new File(directory,tag+".csv"))) throw new IOException("trace rename failed");
++                metadata.setProperty("rows",Integer.toString(snapshot.count));
++                metadata.setProperty("dropped",Integer.toString(snapshot.dropped));
++                metadata.setProperty("start_ns",Long.toString(snapshot.start));
++                metadata.setProperty("end_ns",Long.toString(snapshot.end));
++                try(OutputStream out=new FileOutputStream(new File(directory,tag+".done"))) {
++                    metadata.store(out,"Pacing trace complete");
++                }
++                LimeLog.info("PACING_PROBE_COMPLETE "+tag+" rows="+snapshot.count+" dropped="+snapshot.dropped);
++            } catch(Exception error) { LimeLog.warning("PACING_PROBE_WRITE_FAILED "+error); }
++        },"Pacing trace writer").start();
++    }
++}
+diff --git a/app/src/main/java/com/limelight/binding/video/PacingIdentities.java b/app/src/main/java/com/limelight/binding/video/PacingIdentities.java
+new file mode 100755
+index 00000000..6e9b5588
+--- /dev/null
++++ b/app/src/main/java/com/limelight/binding/video/PacingIdentities.java
+@@ -0,0 +1,21 @@
++package com.limelight.binding.video;
++
++/** Resolve SurfaceTexture timestamps without assuming they equal media PTS. */
++public final class PacingIdentities {
++    private final long[] assigned, media;
++    private int next;
++    public PacingIdentities(int capacity) { assigned=new long[capacity]; media=new long[capacity]; }
++    public synchronized void remember(long timestamp,long pts) {
++        assigned[next]=timestamp; media[next]=pts; next=(next+1)%assigned.length;
++    }
++    public synchronized long resolve(long timestamp) {
++        if (timestamp<=0) return 0;
++        for(int i=0;i<assigned.length;i++) {
++            int n=(next-1-i+assigned.length)%assigned.length;
++            if(assigned[n]==timestamp && media[n]>0) return media[n];
++        }
++        // Some producers preserve media PTS. Verify it against known releases.
++        for(int i=0;i<media.length;i++) if(media[i]==timestamp) return timestamp;
++        return 0;
++    }
++}
+diff --git a/app/src/test/java/com/limelight/binding/video/PacingRecorderTest.java b/app/src/test/java/com/limelight/binding/video/PacingRecorderTest.java
+new file mode 100755
+index 00000000..a72712b4
+--- /dev/null
++++ b/app/src/test/java/com/limelight/binding/video/PacingRecorderTest.java
+@@ -0,0 +1,27 @@
++package com.limelight.binding.video;
++import org.junit.Test;
++import static org.junit.Assert.*;
++public class PacingRecorderTest {
++    @Test public void excludesWarmupAndEndAndKeepsOpaqueIdentity() {
++        PacingRecorder r=new PacingRecorder(4); r.window(100,200);
++        r.record(1,99,5000); r.record(1,100,9000000); r.record(7,199,9000000); r.record(7,200,7);
++        assertFalse(r.due(199)); assertTrue(r.due(200));
++        PacingRecorder.Snapshot s=r.freeze(); assertEquals(2,s.count); assertEquals(9000000,s.rows[2]);
++        r.record(1,150,9); assertEquals(2,s.count); assertNull(r.freeze()); assertFalse(r.due(201));
++    }
++    @Test public void boundedRecorderCountsOverflow() {
++        PacingRecorder r=new PacingRecorder(1); r.window(10,20);
++        r.record(1,11,100); r.record(2,12,100);
++        PacingRecorder.Snapshot s=r.freeze(); assertEquals(1,s.count); assertEquals(1,s.dropped);
++    }
++    @Test public void resolvesAssignedAndPreservedMediaTimestamps() {
++        PacingIdentities ids=new PacingIdentities(2); ids.remember(9000000,123000);
++        assertEquals(123000,ids.resolve(9000000)); assertEquals(123000,ids.resolve(123000));
++        assertEquals(0,ids.resolve(77)); ids.remember(9000100,124000); ids.remember(9000200,125000);
++        assertEquals(0,ids.resolve(9000000)); assertEquals(125000,ids.resolve(9000200));
++    }
++    @Test public void newestAssignmentWinsForDuplicateTimestamp() {
++        PacingIdentities ids=new PacingIdentities(2); ids.remember(10,100); ids.remember(10,200);
++        assertEquals(200,ids.resolve(10)); assertEquals(0,ids.resolve(0));
++    }
++}

@@ -71,6 +71,8 @@ tests=(
 	"test/test_licences.gd"
 	"test/test_ui_tooltips.gd"
 	"test/test_performance_telemetry.gd"
+	"test/test_frame_pacing_probe.gd"
+	"test/test_stream_pacing_policy.gd"
 	"test/test_ai3d_adaptive_pacer.gd"
 	"test/test_welcome_screen.gd"
 	"test/test_session_lifecycle.gd"

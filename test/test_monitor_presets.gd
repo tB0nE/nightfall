@@ -35,11 +35,15 @@ func _test_add_keeps_existing_outputs():
 		monitor.desktop_rect = monitor.frame_rect
 		monitor.enabled = i == 2
 		monitor.is_primary = i == 2
+		monitor.hint = {"source_kind": "physical", "color": {"hdr_enabled": i == 2}}
 		owner.layout.monitors.append(monitor)
 	var controller := SettingsController.new(owner)
 	var target := controller._build_staged_layout(true)
 	assert(target.enabled_monitors().size() == 2)
 	assert(target.get_primary().id == &"m2", "Adding an output must retain the current primary")
+	assert(target.get_primary().hint.color.hdr_enabled, "Staging must retain host color metadata")
+	target.get_primary().hint.color.hdr_enabled = false
+	assert(owner.layout.get_primary().hint.color.hdr_enabled, "Staging must not mutate the host's metadata")
 	var enabled := []
 	for monitor in target.enabled_monitors(): enabled.append(monitor.id)
 	assert(enabled.has(&"m2") and enabled.has(&"m0"), "Add must retain the active rightmost output and pick one spare")

@@ -215,6 +215,31 @@ func _run() -> void:
 	assert(owner.visible and handover.owns_workspace() and not handover.blocks_workspace())
 	assert(not owner.native_xr_renderer.presentation_suspended and owner.pcvr_test.backend.focused)
 	assert(not handover.interface.enabled) # Never submit a second base projection.
+	# Pinned desktop stays visible without taking game input or following head.
+	var before := owner.global_transform
+	var chrome := MeshInstance3D.new()
+	owner.add_child(chrome)
+	var video_layer := MeshInstance3D.new()
+	owner.add_child(video_layer)
+	var screen := VRScreen.new() # Not in tree: only the layer ownership matters.
+	screen.comp_cylinder = video_layer
+	owner.screens = [screen]
+	handover.toggle_desktop_pin()
+	assert(handover.desktop_pinned)
+	handover.set_desktop_visible(false)
+	assert(handover.pinned_overlay_visible() and owner.visible)
+	assert(not chrome.visible and video_layer.visible, "Only video remains above the game")
+	assert(handover.blocks_workspace() and not owner.pcvr_test.backend.focused)
+	assert(not owner.native_xr_renderer.presentation_suspended)
+	assert(owner.global_transform == before and owner.is_streaming)
+	handover.toggle_desktop_pin() # Cannot unpin via hidden workspace controls.
+	assert(handover.desktop_pinned)
+	handover.set_desktop_visible(true)
+	handover.toggle_desktop_pin()
+	assert(not handover.desktop_pinned)
+	assert(chrome.visible and video_layer.visible)
+	owner.screens = [1]
+	screen.free()
 	handover.set_desktop_visible(false)
 	assert(not owner.visible and handover.blocks_workspace())
 	assert(owner.native_xr_renderer.presentation_suspended)

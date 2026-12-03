@@ -276,5 +276,7 @@
 	"Nightfall streams your PC's screens and games from Nightfall Meteor, free for Windows, macOS and Linux.": "Nightfall은 Nightfall Meteor를 통해 PC의 화면과 게임을 스트리밍합니다. Windows, macOS, Linux용 무료입니다.",
 	"Download it on your PC from:": "PC에서 다음 주소로 다운로드하세요:",
 	"Already use Sunshine, Apollo or another Moonlight-compatible host? Nightfall works with it too.": "이미 Sunshine, Apollo 또는 다른 Moonlight 호환 호스트를 사용 중인가요? Nightfall은 그것과도 작동합니다.",
-	"Find My PC": "내 PC 찾기"
+	"Find My PC": "내 PC 찾기",
+	"Balanced Pacing": "부드러운 영상",
+	"Smooths frame delivery with extra delay.": "영상을 동기화하고 약간 지연합니다."
 }

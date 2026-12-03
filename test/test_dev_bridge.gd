@@ -117,6 +117,13 @@ func _initialize() -> void:
 	owner._log("bridge test line")
 	assert((await bridge.handle({"cmd": "log", "lines": 1}))["lines"] == PackedStringArray(["bridge test line"]))
 	assert(not (await bridge.handle({"cmd": "dance"}))["ok"])
+	var original_cap := Engine.max_fps
+	assert((await bridge.handle({"cmd": "pacing_render_cap", "fps": 0}))["value"] == 0)
+	assert((await bridge.handle({"cmd": "pacing_render_cap", "fps": 120}))["value"] == 120)
+	assert(not (await bridge.handle({"cmd": "pacing_render_cap", "fps": -1}))["ok"])
+	assert(not (await bridge.handle({"cmd": "pacing_render_cap", "fps": 241}))["ok"])
+	assert((await bridge.handle({"cmd": "pacing_render_cap"}))["value"] == 120)
+	Engine.max_fps = original_cap
 
 	print("All dev_bridge tests passed")
 	quit()

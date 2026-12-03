@@ -276,5 +276,7 @@
 	"Nightfall streams your PC's screens and games from Nightfall Meteor, free for Windows, macOS and Linux.": "Nightfall транслює екрани та ігри вашого ПК через Nightfall Meteor, безкоштовно для Windows, macOS і Linux.",
 	"Download it on your PC from:": "Завантажте його на ПК з сайту:",
 	"Already use Sunshine, Apollo or another Moonlight-compatible host? Nightfall works with it too.": "Уже користуєтеся Sunshine, Apollo чи іншим хостом, сумісним із Moonlight? Nightfall працює і з ним.",
-	"Find My PC": "Знайти мій ПК"
+	"Find My PC": "Знайти мій ПК",
+	"Balanced Pacing": "Плавне відео",
+	"Smooths frame delivery with extra delay.": "Плавніше відео з додатковою затримкою."
 }

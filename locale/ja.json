@@ -276,5 +276,7 @@
 	"Nightfall streams your PC's screens and games from Nightfall Meteor, free for Windows, macOS and Linux.": "Nightfall は Nightfall Meteor から PC の画面やゲームをストリーミングします。Windows、macOS、Linux 向けに無料です。",
 	"Download it on your PC from:": "PC で次の場所からダウンロード：",
 	"Already use Sunshine, Apollo or another Moonlight-compatible host? Nightfall works with it too.": "Sunshine、Apollo などの Moonlight 互換ホストをすでにお使いですか？Nightfall はそれでも動作します。",
-	"Find My PC": "PCを探す"
+	"Find My PC": "PCを探す",
+	"Balanced Pacing": "映像同期",
+	"Smooths frame delivery with extra delay.": "映像を同期し、表示をわずかに遅らせます。"
 }

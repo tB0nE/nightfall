@@ -18,6 +18,8 @@ var _application_wait := 0.0
 var _drain_started := 0.0
 var _saved: Dictionary = {}
 var desktop_visible := false
+var desktop_pinned := false
+var _hud_hidden: Array[Node3D] = []
 var menu_only := false
 var _menu_hidden: Array[Node3D] = []
 var _menu_collisions: Dictionary = {}
@@ -41,6 +43,7 @@ func toggle_pcvr_menu() -> void:
 
 func open_pcvr_menu() -> void:
 	if state != State.ACTIVE or not owns_workspace(): return
+	_set_hud_only(false)
 	if not desktop_visible and not menu_only:
 		_menu_previous_ui = main.ui_visible
 		menu_only = true
@@ -105,6 +108,35 @@ func set_desktop_visible(value: bool) -> void:
 	main.pcvr_test.backend.set_workspace_input_focus(value)
 	main._log("[XR-WATCH] Desktop %s" % ("shown; game actions neutral" if value else "hidden; game actions resume after release"))
 	_enforce_hidden()
+
+func toggle_desktop_pin() -> void:
+	if state != State.ACTIVE or not owns_workspace() or not desktop_visible: return
+	desktop_pinned = not desktop_pinned
+	main._log("[XR-WATCH] Desktop pinned: %s" % desktop_pinned)
+	_enforce_hidden()
+
+func pinned_overlay_visible() -> bool:
+	return state == State.ACTIVE and owns_workspace() and desktop_pinned and not desktop_visible
+
+func _set_hud_only(on: bool) -> void:
+	if on:
+		if _hud_hidden.is_empty(): _hide_hud_chrome(main)
+	else:
+		for node in _hud_hidden:
+			if is_instance_valid(node): node.visible = true
+		_hud_hidden.clear()
+
+func _hide_hud_chrome(node: Node) -> void:
+	# Keep video layers and their current world transforms. Never reveal a
+	# hidden legacy layer when native rendering owns that screen.
+	for screen in main.screens:
+		if not screen is VRScreen: continue
+		if node in [screen, screen.comp_cylinder, screen.comp_cylinder_left, screen.comp_cylinder_right]: return
+	if node is Node3D and (node is GeometryInstance3D or node.get_class().begins_with("OpenXRCompositionLayer")):
+		if node.visible:
+			_hud_hidden.append(node)
+			node.visible = false
+	for child in node.get_children(): _hide_hud_chrome(child)
 
 func arm(control) -> bool:
 	if state != State.IDLE or not main.pcvr_test.standby_active: return false
@@ -186,6 +218,8 @@ func request_stop(reason: String = "Local exit") -> void:
 	generation += 1 # Invalidate every frame/draw continuation before cleanup.
 	error = reason
 	state = State.STOPPING
+	desktop_pinned = false
+	_set_hud_only(false)
 	desktop_visible = false
 	if _watch: _watch.reset()
 	main._log("[XR-HANDOVER] Stopping: " + reason)
@@ -219,15 +253,17 @@ func _capture_and_hide() -> bool:
 func _enforce_hidden() -> void:
 	# Hide the parent, not every child: stream termination and other legitimate
 	# lifecycle callbacks can still update child visibility/content while hidden.
-	main.visible = desktop_visible or menu_only
-	_set_screen_rendering(desktop_visible or menu_only)
+	var show_video := desktop_visible or desktop_pinned
+	main.visible = show_video or menu_only
+	_set_screen_rendering(show_video or menu_only)
+	_set_hud_only(pinned_overlay_visible() and not menu_only)
 	# The desktop connection remains alive while its video is hidden. Until XR
 	# has its own audio transport, retain that host's captured game/system audio.
 	# Never resume a previously paused player or replay stale audio after disconnect.
 	main.audio_player.stream_paused = not main.is_streaming or bool(_saved.get("audio_paused", true))
 	# The microphone keeps going while a game is in front: voice chat in VRChat
 	# and other social games goes through it. Leave it as the user had it.
-	main.native_xr_renderer.set_presentation_suspended(not desktop_visible)
+	main.native_xr_renderer.set_presentation_suspended(not show_video)
 	var interface = _xr_interface()
 	if interface:
 		interface.set_submit_projection_layer(false)
@@ -276,6 +312,8 @@ func _layers_drained(token: int) -> void:
 func _restore_workspace() -> void:
 	# Native idle is the prerequisite. Never force welcome, reconnect Sunshine,
 	# restore stale stream state, or overwrite any saved user setting here.
+	_set_hud_only(false)
+	desktop_pinned = false
 	var saved := _saved.duplicate()
 	_saved.clear()
 	desktop_visible = false
@@ -295,6 +333,7 @@ func _restore_workspace() -> void:
 
 func _reset() -> void:
 	state = State.IDLE
+	desktop_pinned = false
 	if main.get("settings_controller") != null: main.settings_controller.end_pcvr_timing()
 	_control = null
 	_lease = ""

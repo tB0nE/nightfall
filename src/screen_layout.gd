@@ -227,6 +227,7 @@ func rescale_to(new_frame: Vector2i) -> ScreenLayout:
 		nm.id = m.id
 		nm.label = m.label
 		nm.enabled = m.enabled
+		nm.capturable = m.capturable
 		nm.is_primary = m.is_primary
 		nm.frame_rect = Rect2i(
 			int(m.frame_rect.position.x * sx), int(m.frame_rect.position.y * sy),
@@ -236,7 +237,7 @@ func rescale_to(new_frame: Vector2i) -> ScreenLayout:
 			int(m.desktop_rect.position.x * sx), int(m.desktop_rect.position.y * sy),
 			int(m.desktop_rect.size.x * sx), int(m.desktop_rect.size.y * sy)
 		)
-		nm.hint = m.hint
+		nm.hint = m.hint.duplicate(true)
 		l.monitors.append(nm)
 	return l
 

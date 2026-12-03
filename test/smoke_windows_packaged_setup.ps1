@@ -36,7 +36,9 @@ public static class PackageDllCheck {
 }
 '@
     $summary.loaded_dlls=@()
-    foreach($relative in @('ncnn.dll','meteor_vda_vulkan.dll','runtime\xr\bin\openxr_monado.dll','runtime\xr\bin\openxr_loader.dll','runtime\xr\bin\meteor-windows-nvenc.dll','runtime\xr\bin\meteor-windows-tracking.dll','runtime\xr\xrizer\bin\vrclient_x64.dll','runtime\xr\steamvr\bin\win64\driver_meteor.dll')) {
+    # OpenVR games now use SteamVR; xrizer is no longer part of this package.
+    # Native OpenXR still uses the bundled Monado loader/runtime.
+    foreach($relative in @('ncnn.dll','meteor_vda_vulkan.dll','runtime\xr\bin\openxr_monado.dll','runtime\xr\bin\openxr_loader.dll','runtime\xr\bin\meteor-windows-nvenc.dll','runtime\xr\bin\meteor-windows-tracking.dll','runtime\xr\steamvr\bin\win64\driver_meteor.dll')) {
         $handle=[PackageDllCheck]::LoadLibraryEx((Join-Path $install $relative),[IntPtr]::Zero,8)
         if($handle -eq [IntPtr]::Zero){throw "Cannot load packaged $relative (Windows error $([Runtime.InteropServices.Marshal]::GetLastWin32Error()))"}
         [void][PackageDllCheck]::FreeLibrary($handle)

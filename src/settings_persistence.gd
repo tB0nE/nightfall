@@ -10,6 +10,7 @@ const PICTURE_SCALE_VALUES: Array = [50, 75, 100, 125, 150]
 const AUDIO_BOOST_VALUES: Array = [0, 3, 6, 9, 12, 15, 18, 21, 24]
 
 static func write_app(config: ConfigFile, settings: AppSettings) -> void:
+	config.set_value("stream", "balanced_pacing", settings.balanced_pacing)
 	config.set_value("screen", "crop_mode", settings.screen_crop_mode)
 	config.set_value("screen", "key_mode", settings.screen_key_mode)
 	config.set_value("screen", "host_background", settings.screen_host_background)
@@ -64,6 +65,7 @@ static func read_app(
 		settings: AppSettings,
 		passthrough_supported: bool,
 		sharpen_choices: Array) -> Dictionary:
+	settings.balanced_pacing = config.get_value("stream", "balanced_pacing", false)
 	settings.screen_crop_mode = clampi(int(config.get_value("screen", "crop_mode", AppSettings.DEFAULT_SCREEN_CROP_MODE)), 0, ScreenImageOptions.CROP_LABELS.size() - 1)
 	settings.screen_host_background = bool(config.get_value("screen", "host_background", false))
 	settings.screen_key_mode = clampi(int(config.get_value("screen", "key_mode", 0)), 0, 3)

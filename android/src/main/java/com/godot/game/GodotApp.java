@@ -14,6 +14,24 @@ import androidx.activity.EdgeToEdge;
 import androidx.core.splashscreen.SplashScreen;
 
 public class GodotApp extends GodotActivity {
+	@androidx.annotation.Keep
+	static native void displayPacingTick(long token, long frameTimeNanos);
+	@androidx.annotation.Keep
+	public static Object startDisplayPacer(long token) {
+		try {
+			GodotApp activity = browserActivity.get();
+			if (activity == null) return null;
+			long offset = activity.getWindowManager().getDefaultDisplay().getAppVsyncOffsetNanos();
+			return new DisplayPacer(token, offset);
+		} catch (Exception error) {
+			Log.e("NightfallPacing", "Display pacing unavailable", error);
+			return null;
+		}
+	}
+	@androidx.annotation.Keep
+	public static void stopDisplayPacer(Object pacer) {
+		if (pacer instanceof DisplayPacer) ((DisplayPacer)pacer).stop();
+	}
 	private static native boolean initializePcvrContext(Object context);
 	public static boolean preparePcvrContext() {
 		try {

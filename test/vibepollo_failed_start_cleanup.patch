@@ -1,0 +1,89 @@
+diff --git a/src/thread_safe.h b/src/thread_safe.h
+index ab5f0e66..dc532901 100644
+--- a/src/thread_safe.h
++++ b/src/thread_safe.h
+@@ -714,10 +714,15 @@ namespace safe {
+       std::lock_guard lg {_lock};
+ 
+       if (!_count) {
+-        new (_object_buf.data()) element_type;
+-        if (_construct(*reinterpret_cast<element_type *>(_object_buf.data()))) {
++        auto *object = new (_object_buf.data()) element_type;
++        // A failed startup never acquires a reference, so release() will not
++        // destroy it. Release RAII resources before a retry constructs over
++        // this storage (notably ENet and UDP sockets after a partial bind).
++        auto rollback = util::fail_guard([object] { object->~element_type(); });
++        if (_construct(*object)) {
+           return ptr_t {nullptr};
+         }
++        rollback.disable();
+       }
+ 
+       ++_count;
+diff --git a/tests/unit/test_thread_safe.cpp b/tests/unit/test_thread_safe.cpp
+index 69c40832..74be1c87 100644
+--- a/tests/unit/test_thread_safe.cpp
++++ b/tests/unit/test_thread_safe.cpp
+@@ -8,6 +8,7 @@
+ #include <atomic>
+ #include <future>
+ #include <gtest/gtest.h>
++#include <stdexcept>
+ #include <thread>
+ 
+ namespace {
+@@ -676,3 +677,54 @@ TEST(ThreadSafeQueueTests, StopWakesTimedConsumerAndReadinessWaiter) {
+   EXPECT_FALSE(consumer.get());
+   EXPECT_FALSE(waiter.get());
+ }
++
++TEST(ThreadSafeSharedTests, FailedStartupReleasesResourcesBeforeRetry) {
++  struct context_t { std::shared_ptr<int> resource; };
++  std::weak_ptr<int> resource;
++  int attempts = 0;
++  int shutdowns = 0;
++  auto shared = safe::make_shared<context_t>(
++    [&](context_t &ctx) {
++      EXPECT_TRUE(resource.expired());
++      ctx.resource = std::make_shared<int>(42);
++      resource = ctx.resource;
++      return ++attempts == 1 ? -1 : 0;
++    },
++    [&](context_t &) { ++shutdowns; }
++  );
++  EXPECT_FALSE(shared.ref());
++  EXPECT_TRUE(resource.expired());
++  EXPECT_FALSE(shared.try_ref());
++  EXPECT_EQ(shutdowns, 0); // Full shutdown requires a successful startup.
++  {
++    auto ref = shared.ref();
++    ASSERT_TRUE(ref);
++    EXPECT_FALSE(resource.expired());
++    auto alias = shared.try_ref();
++    ASSERT_TRUE(alias);
++  }
++  EXPECT_TRUE(resource.expired());
++  EXPECT_EQ(attempts, 2);
++  EXPECT_EQ(shutdowns, 1);
++}
++
++TEST(ThreadSafeSharedTests, ThrowingStartupReleasesResourcesAndRemainsIdle) {
++  struct context_t { std::shared_ptr<int> resource; };
++  std::weak_ptr<int> resource;
++  int shutdowns = 0;
++  auto shared = safe::make_shared<context_t>(
++    [&](context_t &ctx) -> int {
++      EXPECT_TRUE(resource.expired());
++      ctx.resource = std::make_shared<int>(42);
++      resource = ctx.resource;
++      throw std::runtime_error("startup failed");
++    },
++    [&](context_t &) { ++shutdowns; }
++  );
++  EXPECT_THROW(static_cast<void>(shared.ref()), std::runtime_error);
++  EXPECT_TRUE(resource.expired());
++  EXPECT_FALSE(shared.try_ref());
++  EXPECT_THROW(static_cast<void>(shared.ref()), std::runtime_error);
++  EXPECT_TRUE(resource.expired());
++  EXPECT_EQ(shutdowns, 0);
++}

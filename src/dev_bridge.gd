@@ -19,6 +19,7 @@ const MAX_REQUEST_BYTES := 65536
 const INTERACTIVE := ["BaseButton", "LineEdit", "TextEdit", "Range", "ItemList", "TabBar"]
 
 var main
+var _pacing_probe: Node
 var _server := TCPServer.new()
 var _clients: Array[StreamPeerTCP] = []
 var _buffers: Dictionary = {}
@@ -120,6 +121,38 @@ func handle(request: Dictionary) -> Dictionary:
 			return set_text(str(request.get("target", "")), str(request.get("text", "")), bool(request.get("submit", false)))
 		"state":
 			return {"ok": true, "state": state()}
+		"pacing_start":
+			if _pacing_probe == null:
+				_pacing_probe = preload("res://src/frame_pacing_probe.gd").new(main)
+				add_child(_pacing_probe)
+			return _pacing_probe.begin(float(request.get("seconds", 60.0)), bool(request.get("buffered", false)), bool(request.get("xr_latch", false)), bool(request.get("xr_owned_latch", false)), bool(request.get("display_paced", false)), float(request.get("warmup", 0.0)), int(request.get("queue_capacity", 2)), bool(request.get("xr_release_clock", false)))
+		"pacing_result":
+			return _pacing_probe.result() if _pacing_probe != null else {"ok": false, "error": "No pacing capture"}
+		"pacing_render_cap":
+			if request.has("fps"):
+				var fps := int(request.fps)
+				if fps < 0 or fps > 240:
+					return {"ok": false, "error": "Render cap must be 0 (XR paced) or 1..240"}
+				Engine.max_fps = fps
+			return {"ok": true, "value": Engine.max_fps}
+		"pacing_xr_redraw":
+			var manager = main.get("native_xr_renderer")
+			if manager == null:
+				return {"ok": false, "error": "Native XR renderer unavailable"}
+			if request.has("enabled"):
+				manager.diagnostic_redraw_override = 1 if bool(request.enabled) else 0
+			if request.get("reset", false):
+				manager.diagnostic_redraw_override = -1
+			return {"ok": true, "value": manager.continuous_video_redraw(), "override": manager.diagnostic_redraw_override}
+		"monitor_manifest":
+			var reply := {"done": false, "manifest": {}}
+			main.stream_backend.fetch_display_manifest(main.current_host_id, func(value: Dictionary):
+				reply.manifest = value
+				reply.done = true, str(request.get("query", "")))
+			var deadline := Time.get_ticks_msec() + 3000
+			while not reply.done and Time.get_ticks_msec() < deadline:
+				await get_tree().process_frame
+			return {"ok": reply.done, "manifest": reply.manifest, "error": "" if reply.done else "Manifest request timed out"}
 		"eval":
 			return evaluate(str(request.get("expr", "")))
 		"wait":

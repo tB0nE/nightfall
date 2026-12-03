@@ -18,6 +18,9 @@
 #include <deque>
 #include <mutex>
 #include <vector>
+#include <memory>
+#include <functional>
+#include "frame_timing_trace.h"
 
 #ifdef __ANDROID__
 #include <media/NdkImage.h>
@@ -38,6 +41,26 @@ class TextureUploader : public RefCounted {
 
 public:
     TextureUploader();
+    std::shared_ptr<FrameTimingTrace> frame_timing_trace() const { return frame_timing_trace_; }
+    void begin_frame_timing_trace();
+    Dictionary end_frame_timing_trace();
+    void sample_latched_frame();
+    int64_t sample_native_xr_frame(int stage, int64_t pts);
+    Dictionary consume_native_xr_frame_state();
+    Dictionary latch_native_xr_frame_state();
+    void sample_rendered_frame();
+    bool set_frame_paced_gles(bool enabled);
+    bool set_xr_owned_latch(bool enabled);
+    bool get_xr_owned_latch() const;
+    void set_xr_pacing_tick(std::function<void()> tick);
+    bool get_frame_paced_gles() const {
+#ifdef __ANDROID__
+        return frame_paced_gles_.load();
+#else
+        return false;
+#endif
+    }
+    void schedule_frame_paced_gles_update();
     ~TextureUploader();
 
     void setup(int width, int height, int format, int colorspace, int color_range, int color_transfer = 0);
@@ -102,7 +125,10 @@ public:
     // out: caller consumes exactly once (glWaitSync + glDeleteSync). Returns
     // 0 if no fence is pending (e.g. not yet rendered a frame).
     uint64_t consume_oes_ready_fence();
-    void set_native_direct_mode(bool enabled) { native_direct_mode_.store(enabled); }
+    void set_native_direct_mode(bool enabled) {
+        native_direct_mode_.store(enabled);
+        if (!enabled) xr_owned_latch_.store(false);
+    }
     unsigned int get_native_depth_guide_texture_id() const { return gles_depth_texture_; }
 
     // PyroWave zero-copy output (pyrowave_gpu_pipeline.h): a ring of RGBA8888
@@ -126,6 +152,8 @@ protected:
     static void _bind_methods();
 
 private:
+    std::mutex xr_pacing_tick_mutex_;
+    std::function<void()> xr_pacing_tick_;
     int browser_id_ = 0; // Immutable while this uploader owns an active browser.
     void _render_thread_setup(int width, int height, int format, int colorspace, int color_range, int color_transfer);
     void _render_thread_setup_bgra(int width, int height);
@@ -170,6 +198,8 @@ private:
     bool is_nv12 = false;
     std::atomic<bool> pending_gpu_update{false};
     std::atomic<bool> new_frame_available_{false};
+    std::shared_ptr<FrameTimingTrace> frame_timing_trace_=std::make_shared<FrameTimingTrace>();
+    std::atomic<int64_t> last_latched_pts_ns_{0};
     std::atomic<int> current_color_transfer_type_{0};
     Ref<Mutex> texture_mutex;
 
@@ -184,6 +214,7 @@ private:
     std::atomic<bool> browser_open_dispatched_{false};
     int browser_probe_frames_ = 0; // Render-thread-only, three startup checks.
     void _render_thread_update_android_gles_texture();
+    void _render_thread_update_android_gles_texture_impl(bool from_xr);
     void _render_thread_destroy_android_gles_surface();
     bool _render_thread_ensure_depth_capture(int width, int height);
     void _render_thread_poll_depth_capture();
@@ -191,6 +222,7 @@ private:
     mutable std::mutex gles_surface_mutex_;
     std::condition_variable gles_surface_cv_;
     bool gles_surface_ready_ = false;
+    void *gles_surface_owner_context_ = nullptr;
     bool gles_surface_failed_ = false;
     int gles_surface_width_ = 0;
     int gles_surface_height_ = 0;
@@ -198,6 +230,7 @@ private:
     void *gles_surface_texture_java_ = nullptr;
     void *gles_transform_matrix_java_ = nullptr;
     void *gles_update_method_ = nullptr;
+    void *gles_timestamp_method_ = nullptr;
     void *gles_transform_method_ = nullptr;
     void *gles_release_method_ = nullptr;
     unsigned int gles_oes_texture_ = 0;
@@ -225,6 +258,9 @@ private:
     int gles_depth_video_uniform_ = -1;
     int gles_depth_matrix_uniform_ = -1;
     bool gles_update_queued_ = false;
+    std::atomic<bool> frame_paced_gles_{false};
+    std::atomic<bool> frame_paced_pending_{false};
+    std::atomic<bool> xr_owned_latch_{false}; // Local probe only; never persisted.
 
     // Per-stage wall-clock cost of _render_thread_update_android_gles_texture()
     // (2026-09-06) - added to settle whether a texture-update shortfall at a

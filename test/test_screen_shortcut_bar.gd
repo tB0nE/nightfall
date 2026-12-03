@@ -16,8 +16,8 @@ func _test_layout_order() -> void:
 		assert(x.call(order[i]) < x.call(order[i + 1]), "%s left of %s" % [order[i], order[i + 1]])
 	# Three each side, mirrored.
 	for i in 3:
-		assert(x.call(order[i]) < 0.0 and x.call(order[5 - i]) > 0.0)
-		assert(is_equal_approx(-x.call(order[i]), x.call(order[5 - i])))
+		assert(x.call(order[i + 1]) < 0.0 and x.call(order[6 - i]) > 0.0)
+		assert(is_equal_approx(-x.call(order[i + 1]), x.call(order[6 - i])))
 	var half_hit = ScreenShortcutBar.HIT_SIZE_RATIO * 0.5
 	var half_bar = ScreenShortcutBar.BAR_WIDTH_RATIO * 0.5
 	assert(x.call(ScreenShortcutBar.ACTION_KEYBOARD) + half_hit < -half_bar)
@@ -37,6 +37,7 @@ func _test_layout_order() -> void:
 
 func _test_visible_actions() -> void:
 	assert(ScreenShortcutBar.VISIBLE_ACTIONS == [
+		ScreenShortcutBar.ACTION_PIN,
 		ScreenShortcutBar.ACTION_MIC,
 		ScreenShortcutBar.ACTION_PAD,
 		ScreenShortcutBar.ACTION_KEYBOARD,

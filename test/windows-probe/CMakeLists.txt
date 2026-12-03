@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.21)
 project(meteor_windows_xr_probe LANGUAGES C CXX)
+add_executable(meteor-display-inventory ../windows_display_inventory.cpp)
+target_compile_features(meteor-display-inventory PRIVATE cxx_std_17)
+target_link_libraries(meteor-display-inventory PRIVATE user32)
 add_executable(meteor-audio-probe ../windows_audio_probe.cpp)
 target_compile_features(meteor-audio-probe PRIVATE cxx_std_17)
 target_link_libraries(meteor-audio-probe PRIVATE ole32 uuid)

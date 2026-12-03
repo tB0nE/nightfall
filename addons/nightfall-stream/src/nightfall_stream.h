@@ -74,6 +74,12 @@ public:
 
     Ref<FfmpegDecoder> get_decoder() const;
     Ref<TextureUploader> get_texture_uploader() const;
+    bool configure_presentation_gate(bool enabled);
+    bool configure_display_pacing(bool enabled, int queue_capacity = 2, bool xr_clock = false);
+    int get_display_pacing_clock();
+    int get_display_pacing_capacity();
+    bool is_display_pacing_active();
+    void tick_presentation_gate(int64_t target, int64_t period);
     Ref<ShaderMaterial> get_shader_material() const;
     Ref<AudioRenderer> get_audio_renderer() const;
     Ref<InputBridge> get_input_bridge() const;
