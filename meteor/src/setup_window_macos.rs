@@ -551,6 +551,11 @@ pub fn run(socket: Option<PathBuf>) -> i32 {
     }
 }
 
+/// Windows starts these windows without a console (setup_window.rs); nothing to do on macOS.
+pub(crate) fn no_console(command: &mut Command) {
+    let _ = command;
+}
+
 /// None: egui's bundled fonts (eframe's default_fonts on macOS) read like the system's.
 pub(crate) fn system_font() -> Option<Vec<u8>> {
     None
