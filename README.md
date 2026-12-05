@@ -15,18 +15,29 @@ available for Windows and macOS.
 [![License: GPL v3](https://img.shields.io/badge/License-GPL%20v3-blue?style=for-the-badge&color=4c5265&labelColor=1a1a2e)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/tB0nE/nightfall?style=for-the-badge&color=4ade80&labelColor=1a1a2e&label=latest)](https://github.com/tB0nE/nightfall/releases/latest)
 
+[![Get it on the Meta Horizon Store](https://img.shields.io/badge/Meta_Horizon_Store-Get_Nightfall-7c73ff?style=for-the-badge&logo=meta&logoColor=white&labelColor=1a1a2e)](https://www.meta.com/experiences/nightfall-vr/1499244296598470/)
+[![Website](https://img.shields.io/badge/nightfallvr.com-Website-4c5265?style=for-the-badge&labelColor=1a1a2e)](https://nightfallvr.com)
+
 [Features](#features) · [What runs where](#what-runs-where) · [Getting started](#getting-started) · [Game compatibility](docs/guides/game-compatibility.md) · [Controls](#controls) · [Documentation](docs/README.md) · [Building](#building) · [Donate](#donate) · [License](#license)
 
 </div>
 
 ---
 
+## Now on the Meta Horizon Store
+
+Nightfall is available on the [Meta Horizon Store](https://www.meta.com/experiences/nightfall-vr/1499244296598470/): install it from the
+headset and get updates automatically. Buying it there supports development.
+It is the same app as the open-source release, which stays free to sideload
+from GitHub.
+
 ## Latest release
 
-[**v0.9.1**](https://github.com/tB0nE/nightfall/releases/tag/v0.9.1)
-includes unified screen tabs, cylinder and sphere screen grids, expanded
-display controls, PC VR on Windows through SteamVR, and an experimental Steam
-Frame client. Install matching Nightfall and Meteor versions.
+[**v0.9.2**](https://github.com/tB0nE/nightfall/releases/tag/v0.9.2) adds
+Balanced Pacing for smoother video, automatic recovery from frozen pictures,
+a pin to keep your desktop in place during PC VR games, TensorRT depth on every
+NVIDIA RTX GPU on Windows, a first-run guide to setting up your PC, and fixes
+for Steam Frame. Install matching Nightfall and Meteor versions.
 
 ## Features
 
@@ -113,7 +124,8 @@ visible while you work.
 - Environments: a cinema room and your own rooms, without affecting performance
 - Steam Frame hardware testing and broader client support
 - Refine screen management, layout persistence and browser text selection
-- Improve hand tracking
+- Hand and finger tracking in PC VR games
+- Improve hand tracking in Nightfall's own menus and screens
 
 ## What runs where
 
@@ -150,13 +162,20 @@ Quest 3 and 3S are the primary development targets. Quest 2 is supported with a
 lower resolution ceiling and less performance headroom, particularly when AI
 3D and passthrough are enabled together.
 
+**From the store (easiest):** get Nightfall from the
+[Meta Horizon Store](https://www.meta.com/experiences/nightfall-vr/1499244296598470/) and launch it from your library. Updates install
+automatically.
+
+**Or sideload it for free:**
+
 1. Download the Android APK from the [latest release](https://github.com/tB0nE/nightfall/releases/latest)
 2. Sideload it with SideQuest, ADB, or [Obtainium](https://github.com/ImranR98/Obtainium)
 3. Launch Nightfall to open the welcome screen
 
 ### PC: with Nightfall Meteor (recommended)
 
-1. Download Meteor for your PC from the [latest release](https://github.com/tB0nE/nightfall/releases/latest):
+1. Download Meteor for your PC from [nightfallvr.com](https://nightfallvr.com)
+   or the [latest release](https://github.com/tB0nE/nightfall/releases/latest):
    the Linux AppImage, the Windows installer, or the macOS app
 2. Run it. The Setup window installs the built-in host and, if you want them,
    PCVR and the larger AI depth models
@@ -256,7 +275,8 @@ Quick start (Android):
 
 Nightfall is a spare-time project built to make VR game streaming feel native
 instead of bolted on. If it becomes part of your setup, that alone makes my day.
-Donations help keep the coffee flowing and the commits coming.
+Buying Nightfall on the [Meta Horizon Store](https://www.meta.com/experiences/nightfall-vr/1499244296598470/) supports it directly, and
+donations help keep the coffee flowing and the commits coming.
 
 [![GitHub Sponsors](https://img.shields.io/badge/GitHub_Sponsors-Support-7c73ff?style=for-the-badge&logo=github&labelColor=1a1a2e)](https://github.com/sponsors/tB0nE)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-Support-7c73ff?style=for-the-badge&logo=kofi&labelColor=1a1a2e)](https://ko-fi.com/tb0ne)
