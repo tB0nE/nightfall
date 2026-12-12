@@ -6,6 +6,7 @@ func _init():
 	_test_contextual_reveal_state()
 	_test_independent_hover_delays()
 	_test_pointer_target_metadata()
+	_test_microphone_availability()
 	print("All screen_shortcut_bar tests passed")
 	quit()
 
@@ -129,4 +130,26 @@ func _test_independent_hover_delays() -> void:
 	bar.reveal_browser(screen) # Address-bar editing pins only the top menu.
 	assert(bar.browser_is_revealed(screen) and bar.pointed_screen == null)
 	screen.free()
+	owner.free()
+
+class MicStream extends RefCounted:
+	var offer := {}
+	func meteor_mic_info() -> Dictionary: return offer
+
+class MicOwner extends Node3D:
+	var is_streaming := false
+	var stream_manager := MicStream.new()
+	var settings_controller: SettingsController
+
+## The microphone is greyed out only while streaming from a PC without one.
+func _test_microphone_availability() -> void:
+	var owner := MicOwner.new()
+	owner.settings_controller = SettingsController.new(owner)
+	var bar := ScreenShortcutBar.new(owner)
+	assert(bar._is_usable(ScreenShortcutBar.ACTION_MIC))
+	owner.is_streaming = true
+	assert(not bar._is_usable(ScreenShortcutBar.ACTION_MIC))
+	assert(bar._is_usable(ScreenShortcutBar.ACTION_MENU))
+	owner.stream_manager.offer = {"port": 1}
+	assert(bar._is_usable(ScreenShortcutBar.ACTION_MIC))
 	owner.free()

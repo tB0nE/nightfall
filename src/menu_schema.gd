@@ -191,6 +191,7 @@ static func get_tabs() -> Array:
 				"options": [
 					_option(&"_ui_grip_scroll_btn", "Grip Scroll", "Off", "Grip-drag to scroll, replacing right-click. Mapping must be off.", TARGET_SETTINGS, &"toggle_grip_scroll"),
 					_option(&"_ui_double_click_btn", "Double Click", "Standard", "Choose how double-click input is triggered.", TARGET_SETTINGS, &"cycle_double_click_mode"),
+					_option(&"_ui_button_guide_btn", "Button Guide", "On", "Show what the controller buttons do, beside the screen.", TARGET_SETTINGS, &"toggle_button_guide"),
 				],
 			},
 			{

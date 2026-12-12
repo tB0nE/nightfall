@@ -136,6 +136,9 @@ func toggle():
 			global_position = main.primary_screen.global_position + main.primary_screen.global_transform.basis * _saved_offset
 			rotation.y = main.primary_screen.global_rotation.y + _saved_rot_y
 			rotation.x = _saved_rot_x
+			rotation.z = 0.0
+			if is_instance_valid(main.xr_camera):
+				ReachLimit.pull_in(self, main.xr_camera.global_position)
 		else:
 			_place_default()
 			_has_saved_offset = true

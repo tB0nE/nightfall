@@ -81,6 +81,7 @@ func set_paused(paused: bool) -> void:
 func process() -> void:
 	if not is_supported():
 		return
+	main.ui_controller.update_microphone_available()
 	var native = _native()
 	var offer: Dictionary = main.stream_manager.meteor_mic_info() if main.stream_manager else {}
 	var wanted: bool = native != null and main.settings.microphone_enabled and main.is_streaming \

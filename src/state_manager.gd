@@ -94,6 +94,7 @@ func load_host_state(ip: String):
 	main.settings_controller.refresh_resolution_btn_label()
 	main.ui_controller.update_monitor_tab()
 	main.ui_controller.update_option_btn(main._ui_grip_scroll_btn, "On" if main.settings.grip_scroll_enabled else "Off")
+	main.ui_controller.update_option_btn(main._ui_button_guide_btn, "On" if main.settings.button_guide_enabled else "Off")
 	main.ui_controller.update_option_btn(main._ui_extended_bitrate_btn, "On" if main.settings.extended_bitrate_limits else "Off")
 	main.settings_controller.normalize_desktop_encoding()
 	main.ui_controller.update_codec_btn()
@@ -145,8 +146,11 @@ func load_host_state(ip: String):
 						s.grid_mode = entry.get("grid_mode", s.grid_mode)
 						var gp = entry.get("grid_pos", [s.grid_pos.x, s.grid_pos.y])
 						s.grid_pos = Vector2i(gp[0], gp[1])
+						keep_in_reach(s)
 						s.apply_curvature()
 						break
+		if main.workspace_stability:
+			main.workspace_stability.bring_restored_into_view()
 		# The composition layer cylinder (the surface actually visible in the
 		# headset) is a separate node with its own world position/radius, only
 		# ever synced by an explicit update_cylinder_params() call - it does NOT
@@ -172,6 +176,7 @@ func sync_ui_to_settings(apply_runtime: bool = true):
 		main.ui_controller.update_option_btn(main._ui_pacing_btn, "On" if main.settings.balanced_pacing else "Off")
 	if main.ui_controller:
 		main.ui_controller.update_option_btn(main._ui_grip_scroll_btn, "On" if main.settings.grip_scroll_enabled else "Off")
+		main.ui_controller.update_option_btn(main._ui_button_guide_btn, "On" if main.settings.button_guide_enabled else "Off")
 		main.ui_controller.update_option_btn(main._ui_extended_bitrate_btn, "On" if main.settings.extended_bitrate_limits else "Off")
 	# Opening the menu only needs fresh labels. Reapplying shaders, ambient
 	# sources, and bezel geometry while a native/legacy viewport is live can
@@ -312,10 +317,23 @@ func restore_placement(s: VRScreen) -> bool:
 	s.surface = int(entry.get("surface", 0))
 	s.surface_lat = float(entry.get("surface_lat", 0.0))
 	_restore_band(s, entry)
+	keep_in_reach(s)
 	s.apply_curvature()
 	if s.grid_mode and not entry.get("placement_grid_owned", false) and main.get("placement_grid") != null:
 		main.placement_grid.adhere(s) # A legacy grid cell: lay it on the current surface.
 	return true
+
+## A placement saved further away than the rays reach (older versions had no
+## limit) comes back within ReachLimit.MAX_DISTANCE, so it can be grabbed again.
+func keep_in_reach(s: VRScreen) -> void:
+	s.placement_radius = minf(s.placement_radius, ReachLimit.MAX_DISTANCE)
+	var viewer := Vector3.ZERO
+	if is_instance_valid(main.xr_camera) and main.xr_camera.is_inside_tree():
+		viewer = main.xr_camera.global_position
+	if s.is_inside_tree():
+		ReachLimit.pull_in(s, viewer)
+	else:
+		s.position = ReachLimit.clamp_position(s.position, viewer)
 
 ## Placements saved before the capsule grid: a sphere screen's latitude was
 ## its height over the radius.

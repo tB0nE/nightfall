@@ -1360,8 +1360,14 @@ func handle_grab():
 	var hand_delta = hand_pos - main.grab_start_hand_pos
 	var depth = hand_delta.dot(main.grab_forward) * main.grab_forward
 	var lateral = hand_delta - depth
-	main.grabbed_node.global_position = main.grab_start_node_pos + lateral * 6.0 + depth * 12.0
+	var moved: Vector3 = lateral * 6.0 + depth * 12.0
 	var cam_pos = main.xr_camera.global_position
+	var target: Vector3 = main.grab_start_node_pos + moved
+	var reachable := ReachLimit.clamp_position(target, cam_pos)
+	if not reachable.is_equal_approx(target):
+		# Held at the limit: move the start so pulling back answers at once.
+		main.grab_start_node_pos = reachable - moved
+	main.grabbed_node.global_position = reachable
 	main.grabbed_node.rotation.y = atan2(cam_pos.x - main.grabbed_node.global_position.x, cam_pos.z - main.grabbed_node.global_position.z)
 
 	if main.grabbed_node is VRScreen:

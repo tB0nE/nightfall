@@ -30,6 +30,7 @@ func _init():
 	var config := ConfigFile.new()
 	var settings := AppSettings.new()
 	assert(not settings.grip_scroll_enabled)
+	assert(settings.button_guide_enabled)
 	settings.grip_scroll_enabled = true
 	SettingsPersistence.write_app(config, settings)
 	var restored := AppSettings.new()

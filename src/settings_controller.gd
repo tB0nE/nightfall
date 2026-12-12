@@ -1561,6 +1561,10 @@ func toggle_grip_scroll():
 	main.settings.grip_scroll_enabled = not main.settings.grip_scroll_enabled
 	_save_setting(main._ui_grip_scroll_btn, "On" if main.settings.grip_scroll_enabled else "Off")
 
+func toggle_button_guide():
+	main.settings.button_guide_enabled = not main.settings.button_guide_enabled
+	_save_setting(main._ui_button_guide_btn, "On" if main.settings.button_guide_enabled else "Off")
+
 func toggle_mouse_follows_pointer():
 	main.settings.mouse_follows_pointer = not main.settings.mouse_follows_pointer
 	_save_setting(main._ui_mouse_follows_btn, "On" if main.settings.mouse_follows_pointer else "Off")
@@ -1613,12 +1617,23 @@ func forget_meteor_keys():
 
 # The headset microphone to Nightfall Meteor (MeteorMicrophone). Turning it on
 # asks for the microphone permission the first time.
+## False while streaming from a PC that offers no microphone.
+func microphone_available() -> bool:
+	return not main.is_streaming or main.stream_manager == null or not main.stream_manager.meteor_mic_info().is_empty()
+
 func toggle_microphone():
 	if main.settings.microphone_enabled:
 		_set_microphone(false)
 		return
 	if not MeteorMicrophone.is_supported():
 		main.ui_controller.show_temporary_status("Microphone unavailable", 2.0)
+		return
+	# Without an offer there is nothing to send to, and Android's permission dialog
+	# would pause the app in the middle of the stream (#124).
+	if not microphone_available():
+		main._log("[METEOR-MIC] Not turned on: this PC offers no microphone (Meteor not running, or it couldn't make the device)")
+		# A toast: Advanced Settings and the grab bar don't show the status line.
+		main.composition_toast.show("This PC has no Nightfall microphone.\nCheck that Meteor is running.", main.xr_camera, 4.0)
 		return
 	main.meteor_microphone.request_permission(func(granted: bool) -> void:
 		if granted:

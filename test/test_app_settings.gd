@@ -275,6 +275,10 @@ func _test_controller_settings_persistence() -> void:
 	loaded.read_settings(legacy)
 	assert(loaded.active)
 	assert(loaded.ctrl_type == ControllerMapper.CtrlType.PAD_ABXY)
+	# A stream that starts with the saved mode on says how to get the pointer back (#125).
+	var notice := loaded.stream_start_text()
+	assert(notice.contains("Controller mode is on"))
+	assert(notice.contains(loaded.toggle_hint()))
 	source.free()
 	loaded.free()
 	owner.free()

@@ -278,5 +278,7 @@
 	"Already use Sunshine, Apollo or another Moonlight-compatible host? Nightfall works with it too.": "Sunshine、Apollo などの Moonlight 互換ホストをすでにお使いですか？Nightfall はそれでも動作します。",
 	"Find My PC": "PCを探す",
 	"Balanced Pacing": "映像同期",
-	"Smooths frame delivery with extra delay.": "映像を同期し、表示をわずかに遅らせます。"
+	"Smooths frame delivery with extra delay.": "映像を同期し、表示をわずかに遅らせます。",
+	"Button Guide": "ボタンガイド",
+	"Show what the controller buttons do, beside the screen.": "画面に、コントローラーの各ボタンの動作を表示します。"
 }

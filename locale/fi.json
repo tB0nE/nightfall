@@ -278,5 +278,7 @@
 	"Already use Sunshine, Apollo or another Moonlight-compatible host? Nightfall works with it too.": "Käytätkö jo Sunshinea, Apolloa tai muuta Moonlight-yhteensopivaa isäntää? Nightfall toimii myös sen kanssa.",
 	"Find My PC": "Etsi tietokoneeni",
 	"Balanced Pacing": "Tasainen video",
-	"Smooths frame delivery with extra delay.": "Tasaisempi video pienellä lisäviiveellä."
+	"Smooths frame delivery with extra delay.": "Tasaisempi video pienellä lisäviiveellä.",
+	"Button Guide": "Painikeopas",
+	"Show what the controller buttons do, beside the screen.": "Näytä ruudun vieressä, mitä ohjainten painikkeet tekevät."
 }

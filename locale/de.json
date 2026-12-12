@@ -278,5 +278,7 @@
 	"Already use Sunshine, Apollo or another Moonlight-compatible host? Nightfall works with it too.": "Du nutzt schon Sunshine, Apollo oder einen anderen Moonlight-kompatiblen Host? Nightfall funktioniert auch damit.",
 	"Find My PC": "Meinen PC finden",
 	"Balanced Pacing": "Bildglättung",
-	"Smooths frame delivery with extra delay.": "Glättet die Bildausgabe mit zusätzlicher Verzögerung."
+	"Smooths frame delivery with extra delay.": "Glättet die Bildausgabe mit zusätzlicher Verzögerung.",
+	"Button Guide": "Tastenhilfe",
+	"Show what the controller buttons do, beside the screen.": "Zeigt neben dem Bildschirm, was die Controllertasten tun."
 }

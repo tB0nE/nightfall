@@ -35,6 +35,8 @@ const IDLE_COLOR := Color(1.0, 1.0, 1.0, 0.45)
 const HOVER_COLOR := Color(1.0, 1.0, 1.0, 0.9)
 const ACTIVE_COLOR := Color(0.32, 0.64, 1.0, 0.9)
 const ACTIVE_HOVER_COLOR := ACTIVE_COLOR
+# An action that can do nothing just now; pressing it says why.
+const UNAVAILABLE_COLOR := Color(1.0, 1.0, 1.0, 0.13)
 const PRIMARY_BAR_COLOR := Color(0.55, 0.78, 1.0)
 # A dark rounded panel behind the revealed icons, so the faint white icons
 # stay visible against a bright passthrough room (a white wall).
@@ -338,7 +340,9 @@ func refresh_visuals(screen: VRScreen) -> void:
 		if area and action == ACTION_PIN: area.collision_layer = 2 if action_show else 0
 		var active = _is_active(action)
 		var color: Color
-		if active:
+		if not _is_usable(action):
+			color = UNAVAILABLE_COLOR
+		elif active:
 			color = ACTIVE_HOVER_COLOR if action == hovered_action else ACTIVE_COLOR
 		else:
 			color = HOVER_COLOR if action == hovered_action else IDLE_COLOR
@@ -401,6 +405,11 @@ func _is_active(action: StringName) -> bool:
 		ACTION_AI_3D:
 			return main.settings.host.ai_3d_speed != 0
 	return false
+
+func _is_usable(action: StringName) -> bool:
+	if action != ACTION_MIC: return true
+	var controller = main.get("settings_controller")
+	return controller == null or not controller.has_method("microphone_available") or controller.microphone_available()
 
 func _mic_live() -> bool:
 	return main.meteor_microphone != null and main.meteor_microphone.is_live()

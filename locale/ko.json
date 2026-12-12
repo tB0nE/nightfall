@@ -278,5 +278,7 @@
 	"Already use Sunshine, Apollo or another Moonlight-compatible host? Nightfall works with it too.": "이미 Sunshine, Apollo 또는 다른 Moonlight 호환 호스트를 사용 중인가요? Nightfall은 그것과도 작동합니다.",
 	"Find My PC": "내 PC 찾기",
 	"Balanced Pacing": "부드러운 영상",
-	"Smooths frame delivery with extra delay.": "영상을 동기화하고 약간 지연합니다."
+	"Smooths frame delivery with extra delay.": "영상을 동기화하고 약간 지연합니다.",
+	"Button Guide": "버튼 안내",
+	"Show what the controller buttons do, beside the screen.": "화면에 컨트롤러 버튼의 기능을 표시합니다."
 }

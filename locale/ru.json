@@ -278,5 +278,7 @@
 	"Already use Sunshine, Apollo or another Moonlight-compatible host? Nightfall works with it too.": "Уже используете Sunshine, Apollo или другой хост, совместимый с Moonlight? Nightfall работает и с ним.",
 	"Find My PC": "Найти мой ПК",
 	"Balanced Pacing": "Плавное видео",
-	"Smooths frame delivery with extra delay.": "Плавное видео с дополнительной задержкой."
+	"Smooths frame delivery with extra delay.": "Плавное видео с дополнительной задержкой.",
+	"Button Guide": "Подсказка кнопок",
+	"Show what the controller buttons do, beside the screen.": "Показывает рядом с экраном действия кнопок контроллеров."
 }

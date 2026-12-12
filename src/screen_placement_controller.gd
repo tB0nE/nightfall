@@ -30,7 +30,7 @@ func shape() -> int:
 ## 100% bends tighter than a surface centred on the viewer.
 const LOOSEST_CURVE := 3.0
 const TIGHTEST_CURVE := 0.76
-const MAX_RADIUS := 12.0
+const MAX_RADIUS := ReachLimit.MAX_DISTANCE # Every screen on the surface stays in reach.
 
 ## The surface radius per metre of viewing distance for a Grid Curve percentage.
 ## Curvature (1 / radius) changes evenly along the slider.
