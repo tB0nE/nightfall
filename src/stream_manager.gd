@@ -647,8 +647,15 @@ func _on_v2_launch_response(response: Dictionary):
 		# A missing session URL can mean capture/startup failed after TLS
 		# authentication succeeded. It is not evidence of an invalid pairing.
 		# Keep the saved host and let explicit pairing handle authentication.
-		main._ui_status_label.text = "Launch failed: " + str(msg)
-		main.welcome_screen.show_notice("Launch failed: " + str(msg))
+		var why := "Launch failed: " + str(msg)
+		if str(msg).to_lower().contains("connect"):
+			for h in _b().get_hosts():
+				if h.get("id") == _current_host_id:
+					var hint: String = main.settings_controller.usb_link_hint(h)
+					if not hint.is_empty():
+						why += "\n" + hint
+		main._ui_status_label.text = why
+		main.welcome_screen.show_notice(why)
 		return
 
 	_app_id_refreshed = false

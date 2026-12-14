@@ -1769,6 +1769,8 @@ func poll_usb_link_status(delta: float):
 		_maybe_return_to_usb_link()
 
 var _usb_link_was_up := false
+const USB_SEARCH_ATTEMPTS := 3
+const USB_SEARCH_RETRY_SEC := 5.0
 
 # Streams use the cable only for hosts with a saved usb_address, which used
 # to be learned only by pairing over the cable: a PC paired over Wi-Fi kept
@@ -1781,11 +1783,25 @@ func _learn_usb_addresses() -> void:
 	if iface.is_empty() or cm == null or config == null:
 		return
 	var found: Array = []
-	var thread := Thread.new()
-	thread.start(func(): found.append_array(main.stream_backend.browse_mdns_usb(iface, 3.0)))
-	while thread.is_alive():
-		await main.get_tree().create_timer(0.1).timeout
-	thread.wait_to_finish()
+	# Right as the link comes up the PC's end isn't ready yet, and the first
+	# search finds nothing (seen on Linux); try again before saying so.
+	for attempt in USB_SEARCH_ATTEMPTS:
+		if attempt > 0:
+			await main.get_tree().create_timer(USB_SEARCH_RETRY_SEC).timeout
+			if not _usb_link_was_up or not main.settings.usb_link_enabled:
+				return
+		var thread := Thread.new()
+		thread.start(func(): found.append_array(main.stream_backend.browse_mdns_usb(iface, 3.0)))
+		while thread.is_alive():
+			await main.get_tree().create_timer(0.1).timeout
+		thread.wait_to_finish()
+		if not found.is_empty():
+			break
+	if found.is_empty() and not main.stream_backend.get_hosts().is_empty():
+		# A host listening on IPv4 only isn't seen on the cable at all; streams
+		# then quietly stay on Wi-Fi while the button says "Up" (Reddit, 0.9.2).
+		main._log("[USB] No PC found on USB Link")
+		_show_usb_link_problem(USB_LINK_NO_PC)
 	for usb_host in found:
 		var ip: String = usb_host.get("ip", "")
 		if ip.is_empty():
@@ -1795,13 +1811,36 @@ func _learn_usb_addresses() -> void:
 				# Seen on the cable (its mDNS reached us) but its web server
 				# doesn't answer there.
 				main._log("[USB] %s advertises on USB Link but doesn't answer there" % ip)
-				main.ui_controller.set_status("USB Link is up, but the PC doesn't answer over it. Set address_family = both in the host's config; on Windows, allow it through the firewall on Public networks.")
+				_show_usb_link_problem(USB_LINK_NO_ANSWER)
 				return
 			var host_id := usb_host_to_update(main.stream_backend.get_hosts(), ip, str(result.get("uniqueid", "")))
 			if host_id >= 0:
 				config.update_host(host_id, {"usb_address": ip})
 				main._log("[USB] Learned USB Link address %s for host %d" % [ip, host_id])
 				main.ui_controller.show_temporary_status("USB Link: PC found on the cable", 3.0))
+
+const USB_LINK_FIX := "The host must listen on IPv6: set address_family = both in its config and restart it. On Windows, also allow the host through the firewall on Public networks."
+const USB_LINK_NO_PC := "USB Link is up, but no PC was found on the cable. " + USB_LINK_FIX
+const USB_LINK_NO_ANSWER := "USB Link is up, but the PC doesn't answer over the cable. " + USB_LINK_FIX
+
+## The menu's status line can't be seen from the welcome screens, so say it on both.
+func _show_usb_link_problem(text: String) -> void:
+	main.ui_controller.set_status(text)
+	if main.welcome_screen:
+		main.welcome_screen.show_notice(text)
+
+## What to add to a failed connection when USB Link is up but `host` was never
+## found on the cable, so the attempt went over a network that may be off.
+func usb_link_hint(host: Dictionary) -> String:
+	if not main.settings.usb_link_enabled:
+		return ""
+	var bridge = _usb_link_bridge()
+	return usb_link_hint_for(bridge != null and bridge.is_up(), str(host.get("usb_address", "")))
+
+static func usb_link_hint_for(link_up: bool, usb_address: String) -> String:
+	if not link_up or not usb_address.is_empty():
+		return ""
+	return "This PC wasn't found on USB Link, so Nightfall tried the network. " + USB_LINK_FIX
 
 ## The saved host that `unique_id` identifies, if its USB address isn't `ip`
 ## yet; -1 otherwise.

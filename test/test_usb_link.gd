@@ -17,5 +17,10 @@ func _init():
 
 	assert(StreamManager.pair_failure_message("fe80::1", "Network Error").contains("address_family = both"))
 	assert(StreamManager.pair_failure_message("192.168.1.5", "Timed out") == "Pairing failed: Timed out")
+	# A failed connection names the fix only when the cable is up and this PC
+	# was never found on it.
+	assert(SettingsController.usb_link_hint_for(true, "").contains("address_family = both"))
+	assert(SettingsController.usb_link_hint_for(true, "fe80::1%usb0") == "")
+	assert(SettingsController.usb_link_hint_for(false, "") == "")
 	print("All usb_link tests passed")
 	quit()
