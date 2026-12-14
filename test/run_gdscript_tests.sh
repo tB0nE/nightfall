@@ -99,6 +99,7 @@ tests=(
 	"test/test_host_permissions.gd"
 	"test/test_refresh_rates.gd"
 	"test/test_usb_link.gd"
+	"test/test_workspace_recover.gd"
 	"test/test_passthrough_fade.gd"
 	"test/test_content_tabs.gd"
 	"test/test_screen_tab_switching.gd"

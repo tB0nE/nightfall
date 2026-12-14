@@ -20,6 +20,21 @@ const FALSE_CHANGE_MARGIN := 0.5
 ## about two seconds after the app does, so look then.
 const WAKE_CHECK_MSEC := 3000
 var _wake_check_at := 0
+var _wake_check_reason := ""
+## Losing tracking, or the headset re-finding itself in the room, can also
+## leave the screens far off or behind (tracking lost in the dark, then put on).
+## Check again once tracking has been back this long.
+const RELOCATE_CHECK_MSEC := 1000
+## A head move this big between two frames is the headset relocating, not you.
+const HEAD_JUMP_METRES := 1.0
+## How the primary sat in front of the viewer while in use, taken every
+## SNAPSHOT_MSEC, so a check knows how far away to put it back.
+const SNAPSHOT_MSEC := 20000
+var _snapshot_distance := 0.0
+var _snapshot_at := 0
+var _head_lost := false
+var _last_head := Transform3D.IDENTITY
+var _has_last_head := false
 
 func _init(owner: Node3D):
 	main = owner
@@ -76,10 +91,13 @@ func process() -> void:
 		_pending_since = Time.get_ticks_msec()
 		main._log("[PLACEMENT] Runtime reports a tracking-origin change: %s" % previous_from_new)
 	var head = _head_pose()
+	_watch_tracking(head)
 	if _wake_check_at > 0 and Time.get_ticks_msec() >= _wake_check_at and head != null \
 			and not _has_pending and main.get("grabbed_node") == null:
 		_wake_check_at = 0
-		bring_into_view("woke", "The screens were out of view after waking; turned them to face the viewer")
+		bring_into_view(_wake_check_reason, "The screens were out of view, far off or turned away after %s; brought them back in front of the viewer" % _wake_check_reason, true, true)
+	elif head != null and _wake_check_at == 0 and not _has_pending:
+		_take_snapshot()
 	if _has_pending:
 		# Until the pose updates it's the one from before the headset slept.
 		if head != null and Time.get_ticks_msec() - _pending_since >= SETTLE_MSEC \
@@ -123,10 +141,22 @@ static func reset_delta(primary: Transform3D, camera: Transform3D) -> Transform3
 ## turned to face them.
 const RESTORE_MAX_ANGLE := deg_to_rad(70.0)
 
+## A screen turned further than this from the viewer is turned back to face them.
+const FACING_MAX_ANGLE := deg_to_rad(75.0)
+
+## Whether the primary sits `flat` metres away when it was last `usual` metres
+## away (0: not known), far enough off to have been left behind.
+static func too_far(flat: float, usual: float) -> bool:
+	if usual <= 0.0:
+		return false
+	return flat > maxf(usual * 1.5, usual + 1.0)
+
 ## The move that brings a restored `primary` round to straight ahead of
-## `camera`, facing it, keeping its distance, height and tilt. Identity when it
-## already is roughly ahead, or is overhead or underfoot.
-static func restore_delta(primary: Transform3D, camera: Transform3D) -> Transform3D:
+## `camera`, facing it, keeping its height and tilt, and its distance unless
+## `usual` (its distance while in use, 0 if unknown) says it is far too far.
+## With `check_facing`, a screen turned away from the viewer counts too.
+## Identity when it already is roughly ahead, or is overhead or underfoot.
+static func restore_delta(primary: Transform3D, camera: Transform3D, usual := 0.0, check_facing := false) -> Transform3D:
 	var forward := -camera.basis.z
 	forward.y = 0.0
 	var flat := primary.origin - camera.origin
@@ -134,9 +164,18 @@ static func restore_delta(primary: Transform3D, camera: Transform3D) -> Transfor
 	if forward.length_squared() < 0.0001 or flat.length() < 0.5:
 		return Transform3D.IDENTITY
 	forward = forward.normalized()
-	if forward.angle_to(flat) <= RESTORE_MAX_ANGLE:
+	var distance := flat.length()
+	var far := too_far(distance, usual)
+	var facing := primary.basis.z
+	facing.y = 0.0
+	# A screen faces the viewer along its +Z (see reset_delta).
+	var turned_away := check_facing and facing.length_squared() > 0.0001 \
+			and facing.angle_to(-flat) > FACING_MAX_ANGLE
+	if forward.angle_to(flat) <= RESTORE_MAX_ANGLE and not far and not turned_away:
 		return Transform3D.IDENTITY
-	var ahead := camera.origin + forward * maxf(flat.length(), 1.0)
+	if far:
+		distance = usual
+	var ahead := camera.origin + forward * maxf(distance, 1.0)
 	ahead.y = primary.origin.y
 	var target := Transform3D(Basis(Vector3.UP, atan2(-forward.x, -forward.z)), ahead)
 	var current := Transform3D(Basis(Vector3.UP, primary.basis.get_euler().y), primary.origin)
@@ -146,23 +185,71 @@ static func restore_delta(primary: Transform3D, camera: Transform3D) -> Transfor
 ## another way put the screens behind the viewer (#121).
 ## Called when the app resumes.
 func note_resumed() -> void:
-	_wake_check_at = Time.get_ticks_msec() + WAKE_CHECK_MSEC
+	_schedule_check("waking", WAKE_CHECK_MSEC)
+
+func _schedule_check(reason: String, delay_msec: int) -> void:
+	var at := Time.get_ticks_msec() + delay_msec
+	# A later reason pushes the check back: wait for tracking to settle.
+	if _wake_check_at == 0 or at > _wake_check_at:
+		_wake_check_at = at
+		_wake_check_reason = reason
+
+## Tracking coming back after being lost, or the head jumping a metre in one
+## frame, means the headset re-found itself in the room: check the screens.
+func _watch_tracking(head: Variant) -> void:
+	if head == null:
+		_head_lost = true
+		return
+	var pose: Transform3D = head
+	if _head_lost:
+		_head_lost = false
+		_schedule_check("tracking returned", RELOCATE_CHECK_MSEC)
+	elif _has_last_head and pose.origin.distance_to(_last_head.origin) > HEAD_JUMP_METRES:
+		main._log("[PLACEMENT] The head jumped %.1f m in one frame; the headset relocated" % pose.origin.distance_to(_last_head.origin))
+		_schedule_check("relocating", RELOCATE_CHECK_MSEC)
+	_last_head = pose
+	_has_last_head = true
+
+## Every SNAPSHOT_MSEC while the screens are in use and in view, remember how
+## far away the primary is, so a check can put it back there.
+func _take_snapshot() -> void:
+	var now := Time.get_ticks_msec()
+	if _snapshot_at > 0 and now - _snapshot_at < SNAPSHOT_MSEC:
+		return
+	_snapshot_at = now
+	if not main.is_xr_active or main.get("grabbed_node") != null or not is_instance_valid(main.xr_camera):
+		return
+	var primary: VRScreen = main.primary_screen if main.primary_screen else main.screen_mesh
+	if primary == null:
+		return
+	var camera: Transform3D = main.xr_camera.global_transform
+	# Only a primary in view and facing the viewer. Not judged on distance: a
+	# screen pushed further away on purpose is the new usual.
+	if restore_delta(primary.global_transform, camera, 0.0, true) != Transform3D.IDENTITY:
+		return
+	var flat := primary.global_position - camera.origin
+	flat.y = 0.0
+	if flat.length() >= 0.5:
+		_snapshot_distance = flat.length()
 
 func bring_restored_into_view() -> void:
 	# Not saved: the rest of the layout is still loading.
 	bring_into_view("layout restored", "The saved layout was out of view; turned it to face the viewer", false)
 
-func bring_into_view(reason: String, message: String, save := true) -> void:
+func bring_into_view(reason: String, message: String, save := true, thorough := false) -> void:
 	if not main.is_xr_active or main._startup_reposition >= 0 or not is_instance_valid(main.xr_camera):
 		return
 	var primary: VRScreen = main.primary_screen if main.primary_screen else main.screen_mesh
 	if primary == null:
 		return
-	var delta := restore_delta(primary.global_transform, main.xr_camera.global_transform)
+	var delta := restore_delta(primary.global_transform, main.xr_camera.global_transform,
+			_snapshot_distance if thorough else 0.0, thorough)
 	if delta == Transform3D.IDENTITY:
 		return
 	move_workspace(delta, reason, save)
 	main._log("[PLACEMENT] " + message)
+	if thorough and main.get("composition_toast"):
+		main.composition_toast.show("Screens brought back", main.xr_camera, 1.5)
 
 ## Hold left ☰ (#121): the screens back in front of the viewer, as arranged and
 ## within reach, with the menu and keyboard at their usual places by them.
