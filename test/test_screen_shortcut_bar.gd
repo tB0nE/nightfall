@@ -6,6 +6,7 @@ func _init():
 	_test_contextual_reveal_state()
 	_test_independent_hover_delays()
 	_test_pointer_target_metadata()
+	_test_freed_screen_forgotten()
 	print("All screen_shortcut_bar tests passed")
 	quit()
 
@@ -130,3 +131,14 @@ func _test_independent_hover_delays() -> void:
 	assert(bar.browser_is_revealed(screen) and bar.pointed_screen == null)
 	screen.free()
 	owner.free()
+
+## A screen freed while its controls showed is forgotten at the next frame.
+func _test_freed_screen_forgotten() -> void:
+	var shortcuts := ScreenShortcutBar.new(Node3D.new())
+	var screen := VRScreen.new()
+	shortcuts.reveal_controls(screen)
+	shortcuts.reveal_browser(screen)
+	screen.free()
+	shortcuts.begin_pointer_frame(0.01)
+	assert(shortcuts.revealed_screen == null and shortcuts.pointed_screen == null and shortcuts.browser_screen == null)
+	assert(not shortcuts.controls_are_revealed(null))
