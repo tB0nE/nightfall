@@ -14,6 +14,10 @@ enum Phase {
 
 signal phase_changed(previous: int, current: int)
 
+## Phases with a stream up or about to be: these keep the network tuned for it.
+static func holds_stream_network(p: int) -> bool:
+	return p in [Phase.CONNECTING, Phase.STREAMING, Phase.RESTARTING, Phase.RECONNECTING]
+
 var phase: Phase = Phase.BOOT
 var media_active: bool = false
 var connect_timeout_pending: bool = false

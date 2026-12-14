@@ -6,6 +6,7 @@ func _init():
 	_test_reconnect_and_failure()
 	_test_manual_disconnect()
 	_test_old_timeout_cannot_cancel_new_connection()
+	_test_stream_network_phases()
 	print("All session_lifecycle tests passed")
 	quit()
 
@@ -77,3 +78,10 @@ func _test_old_timeout_cannot_cancel_new_connection() -> void:
 	assert(lifecycle.is_connect_timeout_current(new_timer))
 	lifecycle.cancel_connect_timeout()
 	assert(not lifecycle.is_connect_timeout_current(new_timer))
+
+func _test_stream_network_phases() -> void:
+	var P := SessionLifecycle.Phase
+	for p in [P.CONNECTING, P.STREAMING, P.RESTARTING, P.RECONNECTING]:
+		assert(SessionLifecycle.holds_stream_network(p), "Wi-Fi lock held while streaming")
+	for p in [P.BOOT, P.SERVER_SELECTION, P.DISCONNECTING, P.FAILED]:
+		assert(not SessionLifecycle.holds_stream_network(p), "Wi-Fi lock released without a stream")

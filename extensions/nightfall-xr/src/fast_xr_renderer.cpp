@@ -40,6 +40,7 @@ void NightfallXrRenderer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_depth_sync", "enabled", "delay_frames"), &NightfallXrRenderer::set_depth_sync);
 	ClassDB::bind_method(D_METHOD("set_depth_refinement", "alignment", "cleanup"), &NightfallXrRenderer::set_depth_refinement);
 	ClassDB::bind_method(D_METHOD("upload_overlay", "pixels", "width", "height"), &NightfallXrRenderer::upload_overlay);
+	ClassDB::bind_method(D_METHOD("set_overlay_source", "texture_id", "top_down"), &NightfallXrRenderer::set_overlay_source);
 	ClassDB::bind_method(D_METHOD("set_overlay_visible", "visible"), &NightfallXrRenderer::set_overlay_visible);
 	ClassDB::bind_method(D_METHOD("set_overlay_message_height", "height"), &NightfallXrRenderer::set_overlay_message_height);
 	ClassDB::bind_method(D_METHOD("request_crop_sample"), &NightfallXrRenderer::request_crop_sample);
@@ -347,6 +348,7 @@ void NightfallXrRenderer::set_depth_sync(bool, int) {}
 void NightfallXrRenderer::set_depth_refinement(bool, bool) {}
 void NightfallXrRenderer::submit_frame(bool, uint32_t, uint32_t, uint32_t, PackedFloat32Array, float, float, bool, float, bool, bool, uint64_t, int, uint64_t, int, float, float, float, float, int) {}
 void NightfallXrRenderer::upload_overlay(PackedByteArray, int, int) {}
+void NightfallXrRenderer::set_overlay_source(int64_t, bool) {}
 void NightfallXrRenderer::set_overlay_visible(bool) {}
 void NightfallXrRenderer::set_overlay_message_height(int) {}
 void NightfallXrRenderer::request_crop_sample() {}

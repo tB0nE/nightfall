@@ -28,6 +28,34 @@ public class GodotApp extends GodotActivity {
 			return null;
 		}
 	}
+	private static WifiManager.WifiLock streamWifiLock;
+	/**
+	 * Holds a low-latency Wi-Fi lock while a stream runs, as Moonlight does.
+	 * Without it Android's background scans take the radio off channel about
+	 * once a minute, freezing the picture for up to a second.
+	 */
+	@androidx.annotation.Keep
+	public static synchronized boolean setStreamWifiLock(boolean held) {
+		try {
+			if (held) {
+				if (streamWifiLock == null) {
+					GodotApp activity = browserActivity.get();
+					if (activity == null) return false;
+					WifiManager wifi = (WifiManager) activity.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+					if (wifi == null) return false;
+					streamWifiLock = wifi.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "nightfall-stream");
+					streamWifiLock.setReferenceCounted(false);
+				}
+				if (!streamWifiLock.isHeld()) streamWifiLock.acquire();
+			} else if (streamWifiLock != null && streamWifiLock.isHeld()) {
+				streamWifiLock.release();
+			}
+			return true;
+		} catch (RuntimeException error) {
+			Log.e("NightfallStream", "Stream Wi-Fi lock unavailable", error);
+			return false;
+		}
+	}
 	@androidx.annotation.Keep
 	public static void stopDisplayPacer(Object pacer) {
 		if (pacer instanceof DisplayPacer) ((DisplayPacer)pacer).stop();
