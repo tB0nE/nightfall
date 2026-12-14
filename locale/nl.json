@@ -280,5 +280,18 @@
 	"Balanced Pacing": "Vloeiende video",
 	"Smooths frame delivery with extra delay.": "Vloeiendere video met extra vertraging.",
 	"Button Guide": "Knoppengids",
-	"Show what the controller buttons do, beside the screen.": "Toon naast het scherm wat de controllerknoppen doen."
+	"Show what the controller buttons do, beside the screen.": "Toon naast het scherm wat de controllerknoppen doen.",
+	"Select Monitor": "Monitor kiezen",
+	"Start on": "Starten op",
+	"PC monitor": "Pc-monitor",
+	"Monitor %d": "Monitor %d",
+	"main": "hoofd",
+	"Virtual monitor": "Virtuele monitor",
+	"Refresh rate": "Verversingssnelheid",
+	"The refresh rate is the stream's frame rate.": "De verversingssnelheid is de framerate van de stream.",
+	"Virtual monitors need Nightfall Meteor on this PC.": "Virtuele monitoren hebben Nightfall Meteor op deze pc nodig.",
+	"Same as the PC's monitor": "Gelijk aan de monitor van de pc",
+	"Last stream: %s": "Laatste stream: %s",
+	"Last stream: none yet": "Laatste stream: nog geen",
+	"Virtual monitors need Nightfall Meteor on this PC. Using its monitor instead.": "Virtuele monitoren hebben Nightfall Meteor op deze pc nodig. De monitor van de pc wordt gebruikt."
 }

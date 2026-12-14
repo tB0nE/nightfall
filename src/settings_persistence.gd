@@ -222,6 +222,10 @@ static func write_host(config: ConfigFile, section: String, host: HostSettings) 
 	config.set_value(section, "ai_3d_meteor_declined", host.ai_3d_meteor_declined)
 	config.set_value(section, "virtual_display_count", host.virtual_display_count)
 	config.set_value(section, "virtual_only", host.virtual_only)
+	config.set_value(section, "start_screen", host.start_screen)
+	config.set_value(section, "start_virtual_size", [host.start_virtual_size.x, host.start_virtual_size.y])
+	config.set_value(section, "known_monitors", host.known_monitors)
+	config.set_value(section, "last_primary", host.last_primary)
 	config.set_value(section, "codec_bitrates", host.codec_bitrates)
 	config.set_value(section, "bitrate_mbps", host.bitrate_mbps)
 	config.set_value(section, "bitrate_idx", host.bitrate_idx)
@@ -292,6 +296,13 @@ static func read_host(
 			host.ai_3d_meteor_declined = bool(config.get_value(section, "ai_3d_meteor_declined", false))
 			host.virtual_display_count = int(config.get_value(section, "virtual_display_count", 0))
 			host.virtual_only = bool(config.get_value(section, "virtual_only", false))
+			host.start_screen = str(config.get_value(section, "start_screen", ""))
+			var start_size = config.get_value(section, "start_virtual_size", [0, 0])
+			host.start_virtual_size = Vector2i(int(start_size[0]), int(start_size[1])) if start_size is Array and start_size.size() == 2 else Vector2i.ZERO
+			var known = config.get_value(section, "known_monitors", [])
+			host.known_monitors = known if known is Array else []
+			var last = config.get_value(section, "last_primary", {})
+			host.last_primary = last if last is Dictionary else {}
 			if config.has_section_key(section, "ai_3d_speed_v2"):
 				host.ai_3d_speed = clampi(config.get_value(section, "ai_3d_speed", 1), 0, 3)
 			else:

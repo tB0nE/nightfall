@@ -280,5 +280,18 @@
 	"Balanced Pacing": "Плавне відео",
 	"Smooths frame delivery with extra delay.": "Плавніше відео з додатковою затримкою.",
 	"Button Guide": "Підказка кнопок",
-	"Show what the controller buttons do, beside the screen.": "Показує біля екрана дії кнопок контролерів."
+	"Show what the controller buttons do, beside the screen.": "Показує біля екрана дії кнопок контролерів.",
+	"Select Monitor": "Вибрати монітор",
+	"Start on": "Починати з",
+	"PC monitor": "Монітор ПК",
+	"Monitor %d": "Монітор %d",
+	"main": "основний",
+	"Virtual monitor": "Віртуальний монітор",
+	"Refresh rate": "Частота оновлення",
+	"The refresh rate is the stream's frame rate.": "Частота оновлення дорівнює частоті кадрів трансляції.",
+	"Virtual monitors need Nightfall Meteor on this PC.": "Для віртуальних моніторів потрібен Nightfall Meteor на цьому ПК.",
+	"Same as the PC's monitor": "Як у монітора ПК",
+	"Last stream: %s": "Остання трансляція: %s",
+	"Last stream: none yet": "Остання трансляція: ще немає",
+	"Virtual monitors need Nightfall Meteor on this PC. Using its monitor instead.": "Для віртуальних моніторів потрібен Nightfall Meteor на цьому ПК. Використовується його монітор."
 }

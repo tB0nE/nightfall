@@ -7,6 +7,7 @@ var wol_sender: WolSender = WolSender.new()
 var _xr_control: RefCounted
 var app_picker: AppPicker
 var server_picker: RefCounted
+var connection_settings: RefCounted
 var _auto_retry := 0.0
 ## The last server, for start-up (main.gd reads it too).
 var last_connection_path := "user://last_connection.cfg"
@@ -48,6 +49,7 @@ func process_auto_xr(delta: float) -> void:
 func _init(owner: Node3D):
 	app_picker = AppPicker.new(owner, self)
 	server_picker = preload("res://src/server_picker.gd").new(self)
+	connection_settings = preload("res://src/connection_settings_page.gd").new(self)
 	main = owner
 
 func xr_settings_available() -> bool:
@@ -102,6 +104,7 @@ func build_welcome_ui():
 	build_welcome_screen(screens)
 	build_setup_screen(screens)
 	build_server_screen(screens)
+	connection_settings.build(screens)
 	build_ip_screen(screens)
 	build_pin_screen(screens)
 	app_picker.build(screens)
@@ -398,6 +401,24 @@ func build_welcome_screen(parent: Node):
 	connect_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	connect_btn.text = "Connect"
 	buttons.add_child(connect_btn)
+
+	# Which screen a connection to this PC starts on.
+	var settings_btn = Button.new()
+	settings_btn.name = "WelcomeConnectionSettings"
+	settings_btn.custom_minimum_size = Vector2(400, 60)
+	settings_btn.add_theme_font_size_override("font_size", 24)
+	settings_btn.add_theme_color_override("font_color", Color(1, 1, 1, 0.8))
+	settings_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	settings_btn.text = "Select Monitor"
+	settings_btn.visible = false
+	var settings_gap = Control.new()
+	settings_gap.name = "ConnectionSettingsGap"
+	settings_gap.custom_minimum_size = Vector2(0, 10)
+	settings_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	settings_gap.visible = false
+	buttons.add_child(settings_gap)
+	buttons.add_child(settings_btn)
+	settings_btn.pressed.connect(func(): show_welcome_screen("connection"))
 
 	# Nightfall works without a PC too: the browser needs no host.
 	var browser_btn = Button.new()
@@ -831,6 +852,9 @@ func show_welcome_screen(name: String):
 		"server":
 			root.get_node_or_null("ServerScreen").visible = true
 			populate_server_list()
+		"connection":
+			root.get_node_or_null("ConnectionScreen").visible = true
+			connection_settings.refresh()
 		"ip":
 			root.get_node_or_null("IPScreen").visible = true
 		"apps":
@@ -861,6 +885,8 @@ func update_welcome_info():
 	var wol_btn = ws.find_child("WelcomeWol", true, false)
 	var spacer1 = ws.find_child("Spacer1", true, false)
 	var spacer2 = ws.find_child("Spacer2", true, false)
+	var settings_btn = ws.find_child("WelcomeConnectionSettings", true, false)
+	var settings_gap = ws.find_child("ConnectionSettingsGap", true, false)
 
 	var saved_ip_raw = main.get_node("%IPInput").text
 	var saved_ip = main.parse_ip_port(saved_ip_raw)[0]
@@ -890,6 +916,8 @@ func update_welcome_info():
 			if ip_label: ip_label.text = ""
 		if change_btn: change_btn.visible = true
 		if spacer1: spacer1.visible = true
+		if settings_btn: settings_btn.visible = true
+		if settings_gap: settings_gap.visible = true
 		if spacer2: spacer2.visible = true
 		var has_mac = not _get_host_mac(saved_ip).is_empty()
 		if wol_btn: wol_btn.visible = has_mac
@@ -907,6 +935,8 @@ func update_welcome_info():
 		if change_btn: change_btn.visible = true
 		if wol_btn: wol_btn.visible = false
 		if spacer1: spacer1.visible = false
+		if settings_btn: settings_btn.visible = false
+		if settings_gap: settings_gap.visible = false
 		if spacer2: spacer2.visible = true
 
 func reset_connect_button():

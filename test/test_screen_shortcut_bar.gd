@@ -7,6 +7,7 @@ func _init():
 	_test_independent_hover_delays()
 	_test_pointer_target_metadata()
 	_test_microphone_availability()
+	_test_freed_screen_forgotten()
 	print("All screen_shortcut_bar tests passed")
 	quit()
 
@@ -153,3 +154,13 @@ func _test_microphone_availability() -> void:
 	owner.stream_manager.offer = {"port": 1}
 	assert(bar._is_usable(ScreenShortcutBar.ACTION_MIC))
 	owner.free()
+## A screen freed while its controls showed is forgotten at the next frame.
+func _test_freed_screen_forgotten() -> void:
+	var shortcuts := ScreenShortcutBar.new(Node3D.new())
+	var screen := VRScreen.new()
+	shortcuts.reveal_controls(screen)
+	shortcuts.reveal_browser(screen)
+	screen.free()
+	shortcuts.begin_pointer_frame(0.01)
+	assert(shortcuts.revealed_screen == null and shortcuts.pointed_screen == null and shortcuts.browser_screen == null)
+	assert(not shortcuts.controls_are_revealed(null))

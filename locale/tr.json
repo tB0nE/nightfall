@@ -280,5 +280,18 @@
 	"Balanced Pacing": "Akıcı video",
 	"Smooths frame delivery with extra delay.": "Ek gecikme karşılığında daha akıcı video.",
 	"Button Guide": "Tuş Rehberi",
-	"Show what the controller buttons do, beside the screen.": "Kumanda tuşlarının işlevini ekranın yanında gösterir."
+	"Show what the controller buttons do, beside the screen.": "Kumanda tuşlarının işlevini ekranın yanında gösterir.",
+	"Select Monitor": "Monitör seç",
+	"Start on": "Başlangıç ekranı",
+	"PC monitor": "PC monitörü",
+	"Monitor %d": "Monitör %d",
+	"main": "ana",
+	"Virtual monitor": "Sanal monitör",
+	"Refresh rate": "Yenileme hızı",
+	"The refresh rate is the stream's frame rate.": "Yenileme hızı yayının kare hızıdır.",
+	"Virtual monitors need Nightfall Meteor on this PC.": "Sanal monitörler bu PC'de Nightfall Meteor gerektirir.",
+	"Same as the PC's monitor": "PC'nin monitörüyle aynı",
+	"Last stream: %s": "Son yayın: %s",
+	"Last stream: none yet": "Son yayın: henüz yok",
+	"Virtual monitors need Nightfall Meteor on this PC. Using its monitor instead.": "Sanal monitörler bu PC'de Nightfall Meteor gerektirir. Bunun yerine PC'nin monitörü kullanılıyor."
 }

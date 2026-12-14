@@ -280,5 +280,18 @@
 	"Balanced Pacing": "平滑视频",
 	"Smooths frame delivery with extra delay.": "同步视频，稍微增加延迟。",
 	"Button Guide": "按键提示",
-	"Show what the controller buttons do, beside the screen.": "在屏幕上显示控制器按键的当前映射。"
+	"Show what the controller buttons do, beside the screen.": "在屏幕上显示控制器按键的当前映射。",
+	"Select Monitor": "选择显示器",
+	"Start on": "启动于",
+	"PC monitor": "电脑显示器",
+	"Monitor %d": "显示器 %d",
+	"main": "主",
+	"Virtual monitor": "虚拟显示器",
+	"Refresh rate": "刷新率",
+	"The refresh rate is the stream's frame rate.": "刷新率即串流的帧率。",
+	"Virtual monitors need Nightfall Meteor on this PC.": "虚拟显示器需要这台电脑上运行 Nightfall Meteor。",
+	"Same as the PC's monitor": "与电脑显示器相同",
+	"Last stream: %s": "上次串流：%s",
+	"Last stream: none yet": "上次串流：暂无",
+	"Virtual monitors need Nightfall Meteor on this PC. Using its monitor instead.": "虚拟显示器需要这台电脑上运行 Nightfall Meteor。改用电脑的显示器。"
 }

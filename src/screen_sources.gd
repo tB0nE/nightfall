@@ -44,6 +44,12 @@ func virtual_modes_query(count: int) -> String:
 		values.append("%dx%d" % [size.x, size.y])
 	return ",".join(values) if custom else ""
 
+## Connection Settings' virtual monitor: the one the next launch asks for.
+func set_start_virtual_size(size: Vector2i) -> void:
+	virtual_sizes.clear()
+	_virtual_sizes_host = main.get("current_host_id")
+	virtual_sizes.append(size if valid_virtual_size(size) else Vector2i.ZERO)
+
 func _virtual_index(screen: VRScreen) -> int:
 	var layout = main.get("layout")
 	if layout == null: return -1

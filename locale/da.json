@@ -280,5 +280,18 @@
 	"Balanced Pacing": "Jævn video",
 	"Smooths frame delivery with extra delay.": "Gør videoen mere jævn med ekstra forsinkelse.",
 	"Button Guide": "Knapguide",
-	"Show what the controller buttons do, beside the screen.": "Vis ved siden af skærmen, hvad controllerknapperne gør."
+	"Show what the controller buttons do, beside the screen.": "Vis ved siden af skærmen, hvad controllerknapperne gør.",
+	"Select Monitor": "Vælg skærm",
+	"Start on": "Start på",
+	"PC monitor": "PC-skærm",
+	"Monitor %d": "Skærm %d",
+	"main": "primær",
+	"Virtual monitor": "Virtuel skærm",
+	"Refresh rate": "Opdateringshastighed",
+	"The refresh rate is the stream's frame rate.": "Opdateringshastigheden er streamens billedhastighed.",
+	"Virtual monitors need Nightfall Meteor on this PC.": "Virtuelle skærme kræver Nightfall Meteor på denne pc.",
+	"Same as the PC's monitor": "Samme som pc'ens skærm",
+	"Last stream: %s": "Seneste stream: %s",
+	"Last stream: none yet": "Seneste stream: ingen endnu",
+	"Virtual monitors need Nightfall Meteor on this PC. Using its monitor instead.": "Virtuelle skærme kræver Nightfall Meteor på denne pc. Bruger dens skærm i stedet."
 }

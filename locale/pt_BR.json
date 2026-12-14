@@ -280,5 +280,18 @@
 	"Balanced Pacing": "Vídeo fluido",
 	"Smooths frame delivery with extra delay.": "Vídeo mais fluido com um atraso adicional.",
 	"Button Guide": "Guia de botões",
-	"Show what the controller buttons do, beside the screen.": "Mostra ao lado da tela o que os botões do controle fazem."
+	"Show what the controller buttons do, beside the screen.": "Mostra ao lado da tela o que os botões do controle fazem.",
+	"Select Monitor": "Selecionar monitor",
+	"Start on": "Começar em",
+	"PC monitor": "Monitor do PC",
+	"Monitor %d": "Monitor %d",
+	"main": "principal",
+	"Virtual monitor": "Monitor virtual",
+	"Refresh rate": "Taxa de atualização",
+	"The refresh rate is the stream's frame rate.": "A taxa de atualização é a taxa de quadros do stream.",
+	"Virtual monitors need Nightfall Meteor on this PC.": "Monitores virtuais precisam do Nightfall Meteor neste PC.",
+	"Same as the PC's monitor": "Igual ao monitor do PC",
+	"Last stream: %s": "Último stream: %s",
+	"Last stream: none yet": "Último stream: nenhum ainda",
+	"Virtual monitors need Nightfall Meteor on this PC. Using its monitor instead.": "Monitores virtuais precisam do Nightfall Meteor neste PC. Usando o monitor dele."
 }

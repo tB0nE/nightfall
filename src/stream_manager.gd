@@ -37,6 +37,11 @@ var _resolution_retry_done: bool = false
 var requested_resolution := Vector2i.ZERO
 var launch_pending := false
 var _launched_virtual_count := 0
+## Set by Connect: the next launch starts on Connection Settings' screen.
+var _connecting_fresh := false
+## The physical monitor Connection Settings chose, named until the stream's
+## manifest makes it the layout.
+var _start_outputs := ""
 
 static func capture_resolution_retry_needed(requested: Vector2i, corrected: Vector2i, retried: bool) -> bool:
 	return not retried and requested.x > 0 and requested.y > 0 and corrected.x > 0 and corrected.y > 0 and requested != corrected
@@ -136,6 +141,9 @@ func start_stream(host_id: int, app_id: int, forced_resolution: Vector2i = Vecto
 			_meteor = await _probe_meteor(host_id)
 			if is_current.is_valid() and not is_current.call(): return
 	_meteor_bypass = false
+	if _connecting_fresh:
+		_connecting_fresh = false
+		_apply_start_screen()
 
 	# Meteor's host plans the session's screens before launch. Ask which frame
 	# these screens give and request exactly that size, so the stream never
@@ -287,7 +295,7 @@ func packing_options(codec: int = -1) -> Dictionary:
 func _screen_launch_options() -> Dictionary:
 	var screens := {}
 	var virtual_count: int = main.settings.host.virtual_display_count if main.settings.host.virtual_display_installed else 0
-	var capture_outputs = _compute_capture_outputs()
+	var capture_outputs = _start_outputs if not _start_outputs.is_empty() else _compute_capture_outputs()
 	if main.settings.host.virtual_only and virtual_count > 0:
 		# The host captures the virtual displays alone, so no physical monitor is named.
 		screens["virtual_only"] = 1
@@ -325,6 +333,39 @@ func _adopt_launch_plan(host_id: int, screens: Dictionary, is_current: Callable 
 		main._log("[STREAM] Host plans a %dx%d frame for %s" % [frame.x, frame.y, query])
 	else:
 		main._log("[STREAM] No screen plan from the host; requesting the last known size")
+
+## Connection Settings' "Start on" choice, applied once per Connect.
+func _apply_start_screen() -> void:
+	_start_outputs = ""
+	var host = main.settings.host
+	var can_virtual: bool = not _meteor.is_empty() and host.virtual_display_installed and host.virtual_display_max_count > 0
+	var start := StartScreen.plan(host.start_screen, can_virtual, host.known_monitors)
+	# A pick is for the next connection; after it, Connection Settings shows
+	# what the stream really started on, and later ones start as that one did.
+	host.start_screen = StartScreen.AS_LAST_TIME
+	if start.is_empty(): return
+	if start.virtual:
+		host.virtual_display_count = 1
+		host.virtual_only = true
+		main.screen_sources.set_start_virtual_size(host.start_virtual_size)
+		main._log("[STREAM] Starting on a virtual monitor (%s)" % ("PC size" if host.start_virtual_size == Vector2i.ZERO else "%dx%d" % [host.start_virtual_size.x, host.start_virtual_size.y]))
+		return
+	host.virtual_display_count = 0
+	host.virtual_only = false
+	_start_outputs = start.outputs
+	main._log("[STREAM] Starting on %s" % ("the PC's monitor " + start.outputs if not start.outputs.is_empty() else "the PC's main monitor"))
+	if start.fell_back:
+		main._log("[STREAM] No virtual monitor: %s" % ("Meteor isn't running" if _meteor.is_empty() else "Meteor can't make one"))
+		var text := tr("Virtual monitors need Nightfall Meteor on this PC. Using its monitor instead.")
+		main.ui_controller.show_temporary_status(text, 6.0)
+		if main.get("composition_toast"): main.composition_toast.show(text, main.get("xr_camera"), 6.0)
+
+## Keeps the PC's monitors and this stream's primary for Connection Settings.
+func _remember_monitors(layout: ScreenLayout) -> void:
+	var monitors := StartScreen.monitors_from_layout(layout)
+	if not monitors.is_empty(): main.settings.host.known_monitors = monitors
+	var primary := StartScreen.describe_primary(layout)
+	if not primary.is_empty(): main.settings.host.last_primary = primary
 
 func _compute_capture_outputs() -> String:
 	if not main.layout or main.layout.source != &"host_manifest":
@@ -748,6 +789,8 @@ func _on_v2_launch_response(response: Dictionary):
 			main.settings.host.native_resolution = host_layout.frame_size
 			main.ui_controller.update_monitor_tab()
 			main.settings_controller.refresh_resolution_btn_label()
+			_start_outputs = ""
+			_remember_monitors(host_layout)
 			main.state_manager.save_host_state()
 			main._log("[LAYOUT] Host manifest received: %d monitor(s), frame=%dx%d, desktop_bounds=%s" % [host_layout.monitors.size(), host_layout.frame_size.x, host_layout.frame_size.y, str(host_layout.desktop_bounds)])
 			for m in host_layout.enabled_monitors():
@@ -973,6 +1016,7 @@ func on_pair_pressed():
 		# native_resolution/resolution_scale_pct - the host's real desktop size
 		# comes from its display manifest (or the negotiated launch resolution)
 		# once actually connecting, and gets cached per-host for next time.
+		_connecting_fresh = true
 		await start_stream(paired_host_id, main._selected_app_id)
 	else:
 		main._ui_status_label.text = "Pairing with " + ip + "..."

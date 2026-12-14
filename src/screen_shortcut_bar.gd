@@ -205,6 +205,13 @@ func _make_live_dot() -> MeshInstance3D:
 	return dot
 
 func begin_pointer_frame(delta: float = 0.0) -> void:
+	# A screen removed while its controls showed (closing the last monitor tab
+	# ends the stream) leaves a freed reference. It tests false, so the timers
+	# below never clear it, and passing it on as a VRScreen fails every frame:
+	# no screen's controls updated again until restart.
+	if not is_instance_valid(browser_screen): browser_screen = null
+	if not is_instance_valid(revealed_screen): revealed_screen = null
+	if not is_instance_valid(pointed_screen): pointed_screen = null
 	_hover_clock += maxf(delta, 0.0)
 	_hover_frame += 1
 	if browser_screen:

@@ -17,6 +17,17 @@ func save_state():
 	save.save("user://app_state.cfg")
 	save_host_state()
 
+## Only this PC's settings, not its screen layout: for the welcome screens,
+## where main.layout is the welcome screen's own.
+func save_host_settings() -> void:
+	var ip = main.get_node("%IPInput").text
+	if ip.is_empty():
+		return
+	var save = ConfigFile.new()
+	save.load("user://host_state.cfg")
+	SettingsPersistence.write_host(save, ip, main.settings.host)
+	save.save("user://host_state.cfg")
+
 func save_host_state():
 	var ip = main.get_node("%IPInput").text
 	if ip.is_empty():

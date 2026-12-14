@@ -280,5 +280,18 @@
 	"Balanced Pacing": "Plynulé video",
 	"Smooths frame delivery with extra delay.": "Plynulejší video za cenu vyššího zpoždění.",
 	"Button Guide": "Nápověda tlačítek",
-	"Show what the controller buttons do, beside the screen.": "Vedle obrazovky ukáže, co dělají tlačítka ovladačů."
+	"Show what the controller buttons do, beside the screen.": "Vedle obrazovky ukáže, co dělají tlačítka ovladačů.",
+	"Select Monitor": "Vybrat monitor",
+	"Start on": "Začít na",
+	"PC monitor": "Monitor PC",
+	"Monitor %d": "Monitor %d",
+	"main": "hlavní",
+	"Virtual monitor": "Virtuální monitor",
+	"Refresh rate": "Obnovovací frekvence",
+	"The refresh rate is the stream's frame rate.": "Obnovovací frekvence je snímková frekvence streamu.",
+	"Virtual monitors need Nightfall Meteor on this PC.": "Virtuální monitory vyžadují na tomto PC Nightfall Meteor.",
+	"Same as the PC's monitor": "Stejně jako monitor PC",
+	"Last stream: %s": "Poslední stream: %s",
+	"Last stream: none yet": "Poslední stream: zatím žádný",
+	"Virtual monitors need Nightfall Meteor on this PC. Using its monitor instead.": "Virtuální monitory vyžadují na tomto PC Nightfall Meteor. Použije se jeho monitor."
 }

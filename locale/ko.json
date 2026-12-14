@@ -280,5 +280,18 @@
 	"Balanced Pacing": "부드러운 영상",
 	"Smooths frame delivery with extra delay.": "영상을 동기화하고 약간 지연합니다.",
 	"Button Guide": "버튼 안내",
-	"Show what the controller buttons do, beside the screen.": "화면에 컨트롤러 버튼의 기능을 표시합니다."
+	"Show what the controller buttons do, beside the screen.": "화면에 컨트롤러 버튼의 기능을 표시합니다.",
+	"Select Monitor": "모니터 선택",
+	"Start on": "시작 화면",
+	"PC monitor": "PC 모니터",
+	"Monitor %d": "모니터 %d",
+	"main": "기본",
+	"Virtual monitor": "가상 모니터",
+	"Refresh rate": "주사율",
+	"The refresh rate is the stream's frame rate.": "주사율은 스트림의 프레임 속도입니다.",
+	"Virtual monitors need Nightfall Meteor on this PC.": "가상 모니터를 쓰려면 이 PC에 Nightfall Meteor가 필요합니다.",
+	"Same as the PC's monitor": "PC 모니터와 같게",
+	"Last stream: %s": "마지막 스트림: %s",
+	"Last stream: none yet": "마지막 스트림: 아직 없음",
+	"Virtual monitors need Nightfall Meteor on this PC. Using its monitor instead.": "가상 모니터를 쓰려면 이 PC에 Nightfall Meteor가 필요합니다. PC 모니터를 사용합니다."
 }

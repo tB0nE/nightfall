@@ -280,5 +280,18 @@
 	"Balanced Pacing": "Плавное видео",
 	"Smooths frame delivery with extra delay.": "Плавное видео с дополнительной задержкой.",
 	"Button Guide": "Подсказка кнопок",
-	"Show what the controller buttons do, beside the screen.": "Показывает рядом с экраном действия кнопок контроллеров."
+	"Show what the controller buttons do, beside the screen.": "Показывает рядом с экраном действия кнопок контроллеров.",
+	"Select Monitor": "Выбрать монитор",
+	"Start on": "Начинать с",
+	"PC monitor": "Монитор ПК",
+	"Monitor %d": "Монитор %d",
+	"main": "основной",
+	"Virtual monitor": "Виртуальный монитор",
+	"Refresh rate": "Частота обновления",
+	"The refresh rate is the stream's frame rate.": "Частота обновления равна частоте кадров трансляции.",
+	"Virtual monitors need Nightfall Meteor on this PC.": "Для виртуальных мониторов нужен Nightfall Meteor на этом ПК.",
+	"Same as the PC's monitor": "Как у монитора ПК",
+	"Last stream: %s": "Последняя трансляция: %s",
+	"Last stream: none yet": "Последняя трансляция: пока нет",
+	"Virtual monitors need Nightfall Meteor on this PC. Using its monitor instead.": "Для виртуальных мониторов нужен Nightfall Meteor на этом ПК. Используется его монитор."
 }
