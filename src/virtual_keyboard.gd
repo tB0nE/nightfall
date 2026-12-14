@@ -570,6 +570,7 @@ func _place_default():
 	var to_cam = (cam_pos - global_position).normalized()
 	rotation.y = atan2(to_cam.x, to_cam.z)
 	rotation.x = -PI / 4.0
+	rotation.z = 0.0
 
 func _on_hide():
 	_save_offset()

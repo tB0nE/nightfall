@@ -71,6 +71,7 @@ var _preset_row: HBoxContainer
 var _current_tab: int = 0
 var _temporary_status_generation: int = 0
 var _temporary_status_active: bool = false
+var _status_before_temporary := ""
 var _tooltip_panel: PanelContainer
 var _tooltip_label: Label
 var _tooltip_candidate: Button
@@ -452,7 +453,8 @@ func _cull_settings_page():
 func _cull_outside(node: Node, view: Rect2) -> void:
 	for child in node.get_children():
 		if child is Button or child is Label:
-			child.modulate.a = 1.0 if view.intersects(child.get_global_rect()) else 0.0
+			var shown := 0.3 if child is Button and child.disabled else 1.0
+			child.modulate.a = shown if view.intersects(child.get_global_rect()) else 0.0
 		elif child is Control:
 			_cull_outside(child, view)
 
@@ -643,6 +645,16 @@ func _collect_option_buttons(node: Node, result: Array) -> void:
 		result.append(node)
 	for child in node.get_children():
 		_collect_option_buttons(child, result)
+
+## Greys out the Microphone setting while the PC offers none, unless it's on
+## (so it can still be turned off).
+func update_microphone_available() -> void:
+	var button: Button = main._ui_microphone_btn
+	if button == null: return
+	var off: bool = not main.settings_controller.microphone_available() and not main.settings.microphone_enabled
+	if button.disabled != off:
+		button.disabled = off
+		_cull_settings_page.call_deferred()
 
 func update_ambient_btn_state():
 	if _ambient_gain_btn:
@@ -1984,6 +1996,7 @@ func _build_menu_tab(
 		for option in row_schema["options"]:
 			var field: StringName = option["field"]
 			var value: String = value_overrides.get(field, option["value"])
+			if field == &"_ui_button_guide_btn": value = "On" if main.settings.button_guide_enabled else "Off"
 			if field == &"_ui_grip_scroll_btn": value = "On" if main.settings.grip_scroll_enabled else "Off"
 			if field == &"_ui_extended_bitrate_btn": value = "On" if main.settings.extended_bitrate_limits else "Off"
 			var button := make_option_btn(option["label"], value)
@@ -2642,7 +2655,8 @@ func set_status(text: String):
 func show_temporary_status(text: String, duration: float = 1.0) -> void:
 	if not main._ui_status_label:
 		return
-	var previous_text: String = str(main._ui_status_label.text)
+	if not _temporary_status_active: # Repeated presses must not "restore" the message itself.
+		_status_before_temporary = str(main._ui_status_label.text)
 	_temporary_status_generation += 1
 	var generation := _temporary_status_generation
 	_temporary_status_active = true
@@ -2652,7 +2666,7 @@ func show_temporary_status(text: String, duration: float = 1.0) -> void:
 	# Preserve any connection/error update that arrived during the confirmation.
 	if generation == _temporary_status_generation \
 			and main._ui_status_label and main._ui_status_label.text == displayed_text:
-		main._ui_status_label.text = previous_text
+		main._ui_status_label.text = _status_before_temporary
 	if generation == _temporary_status_generation:
 		_temporary_status_active = false
 

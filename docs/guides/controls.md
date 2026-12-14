@@ -47,6 +47,10 @@ Alternate Mode can be **Tilt**, **Head** or **None**. Tilt the relevant
 controller outward, or bring it close to your head, to use that hand's
 alternate mapping. The activation help describes the selected mode.
 
+While playing, the buttons' current actions show on either side of the main
+screen and change as you tilt. **Button Guide** in the Advanced Settings'
+Input section turns this off.
+
 KBM maps the left stick to WASD, left trigger to Shift, left grip to Ctrl,
 A to Space, B to R, X to E, Y to F and left Menu to Esc. Pointer control remains
 available. System-reserved buttons may not reach Nightfall.

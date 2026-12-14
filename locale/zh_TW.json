@@ -278,5 +278,7 @@
 	"Already use Sunshine, Apollo or another Moonlight-compatible host? Nightfall works with it too.": "已經在用 Sunshine、Apollo 或其他相容 Moonlight 的主機？Nightfall 也能搭配使用。",
 	"Find My PC": "尋找我的電腦",
 	"Balanced Pacing": "平滑影片",
-	"Smooths frame delivery with extra delay.": "同步影片，稍微增加延遲。"
+	"Smooths frame delivery with extra delay.": "同步影片，稍微增加延遲。",
+	"Button Guide": "按鍵提示",
+	"Show what the controller buttons do, beside the screen.": "在螢幕上顯示控制器按鍵的目前作用。"
 }

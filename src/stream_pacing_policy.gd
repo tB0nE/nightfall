@@ -6,8 +6,29 @@ var xr_clock := false
 var diagnostic_active := false
 var failed := false
 
+# The native watchdog turns pacing off whenever frames stop: headset asleep,
+# a system dialog, a long hitch. Try again after a wait that doubles each
+# time, so a headset that can't keep it up isn't restarted constantly.
+const RETRY_FIRST_MSEC := 2000
+const RETRY_MAX_MSEC := 30000
+var _retry_wait := RETRY_FIRST_MSEC
+var _retry_at := 0
+var _started_at := 0
+
 func platform_available() -> bool:
 	return OS.get_name() == "Android"
+
+func now_msec() -> int:
+	return Time.get_ticks_msec()
+
+func _fail() -> void:
+	var now := now_msec()
+	if _started_at > 0 and now - _started_at >= RETRY_MAX_MSEC:
+		_retry_wait = RETRY_FIRST_MSEC # It worked for a good while first.
+	_started_at = 0
+	failed = true
+	_retry_at = now + _retry_wait
+	_retry_wait = mini(_retry_wait * 2, RETRY_MAX_MSEC)
 
 func update(manager) -> void:
 	if diagnostic_active: return
@@ -19,6 +40,7 @@ func update(manager) -> void:
 	if not eligible:
 		stop(manager)
 		failed = false
+		_retry_wait = RETRY_FIRST_MSEC
 		return
 	# The late latch runs the existing capture update on its owning GL
 	# context, returning a coherent transform/guide/colour/fence snapshot.
@@ -30,11 +52,13 @@ func update(manager) -> void:
 	var want_xr_clock: bool = main.settings.host.ai_3d_speed > 0 or main.stream_backend.get_color_transfer_type() != 0
 	if active and (owned_latch != want_owned or xr_clock != want_xr_clock):
 		stop(manager)
-	if failed: return
+	if failed:
+		if now_msec() < _retry_at: return
+		failed = false
 	if active:
 		if not main.stream_backend.is_display_pacing_active():
 			stop(manager)
-			failed = true
+			_fail()
 		return
 	var backend = main.stream_backend
 	if want_owned:
@@ -45,11 +69,12 @@ func update(manager) -> void:
 		if want_owned:
 			backend.set_xr_owned_latch(false)
 			manager.renderer.set_frame_latch_callback(Callable())
-		failed = true
+		_fail()
 		return
 	owned_latch = want_owned
 	xr_clock = want_xr_clock
 	active = true
+	_started_at = now_msec()
 
 func stop(manager) -> void:
 	if not active: return

@@ -1,7 +1,9 @@
 extends SceneTree
 const Policy = preload("res://src/stream_pacing_policy.gd")
 class Harness extends Policy:
+	var clock_msec := 1000
 	func platform_available() -> bool: return true
+	func now_msec() -> int: return clock_msec
 class Backend extends RefCounted:
 	var paced := false
 	var owned := false
@@ -81,6 +83,28 @@ func _init() -> void:
 	var starts := manager.main.stream_backend.starts
 	policy.update(manager)
 	assert(manager.main.stream_backend.starts == starts, "Do not fight the watchdog")
+	# After a pause it comes back by itself, waiting longer after each failure.
+	policy.clock_msec += 2000
+	policy.update(manager)
+	assert(policy.active and manager.main.stream_backend.paced)
+	manager.main.stream_backend.paced = false
+	policy.update(manager)
+	starts = manager.main.stream_backend.starts
+	policy.clock_msec += 2000
+	policy.update(manager)
+	assert(manager.main.stream_backend.starts == starts, "The second wait is longer")
+	policy.clock_msec += 2000
+	policy.update(manager)
+	assert(policy.active)
+	# Running well for a while makes the next wait short again.
+	policy.clock_msec += 30000
+	manager.main.stream_backend.paced = false
+	policy.update(manager)
+	policy.clock_msec += 2000
+	policy.update(manager)
+	assert(policy.active)
+	manager.main.stream_backend.paced = false
+	policy.update(manager)
 	manager.main.is_streaming = false
 	policy.update(manager)
 	manager.main.is_streaming = true

@@ -243,6 +243,25 @@ func _activate():
 		main.ui_controller.update_ctrl_mode_btn()
 		main.ui_controller.update_ctrl_type_btn()
 
+## Controller mode is saved, so a stream can start with it already on and
+## no pointer showing. Says so when the stream starts (#125).
+func announce_on_stream_start() -> void:
+	if not active or not is_gamepad_mode() or not main.is_xr_active:
+		return
+	_log("[CTRL] Stream started with controller mode on: " + type_labels[ctrl_type])
+	# Stays until a button press, which the guide swallows (as when turned on).
+	_guide_waiting = true
+	_guide_armed = false
+	_guide_consuming = false
+	main.composition_toast.show(stream_start_text(), main.xr_camera, MODE_ENABLED_HINT_SECONDS)
+
+func stream_start_text() -> String:
+	return "\n".join([
+		"Controller mode is on (%s)." % type_labels[ctrl_type],
+		"The controllers act as a gamepad, so there's no pointer.",
+		"%s to turn it off and point again." % toggle_hint(),
+		"Press any button to continue."])
+
 func release_for_focus_loss() -> void:
 	for code in _kb_held: main.stream_backend.send_keyboard_event(code, 4, 0)
 	_kb_held.clear()
@@ -393,6 +412,31 @@ func _send_frame_motion() -> void:
 static func quest_menu_flags(alternate: bool, pressed: bool) -> int:
 	return (PAD_START if alternate else PAD_BACK) if pressed else 0
 
+## What a Quest controller's face buttons send: "ax" (X or A), "by" (Y or B),
+## and on the left "menu" (☰). Sending and the button guide both use this.
+static func face_flags(side: StringName, alternate: bool, type: int) -> Dictionary:
+	var abxy := type == CtrlType.PAD_ABXY
+	if side == &"left":
+		var menu := quest_menu_flags(alternate, true)
+		if alternate: return {"ax": PAD_DOWN, "by": PAD_UP, "menu": menu}
+		if abxy: return {"ax": PAD_X, "by": PAD_Y, "menu": menu}
+		return {"ax": PAD_LEFT, "by": PAD_RIGHT, "menu": menu}
+	if not alternate: return {"ax": PAD_A, "by": PAD_B}
+	return {"ax": PAD_RIGHT, "by": PAD_LEFT} if abxy else {"ax": PAD_X, "by": PAD_Y}
+
+## Which hands are using their alternate mapping at the moment.
+func alternates() -> Dictionary:
+	var out := {&"left": false, &"right": false}
+	for side in out:
+		var hand: XRController3D = main.left_hand if side == &"left" else main.right_hand
+		if hand == null: continue
+		if btn_toggle == BtnToggle.HEAD:
+			out[side] = hand.global_position.distance_to(main.xr_camera.global_position) < _close_dist
+		elif btn_toggle == BtnToggle.TILT:
+			var roll := atan2(-hand.global_basis.x.y, hand.global_basis.x.x)
+			out[side] = roll > 0.5 if side == &"left" else roll < -0.5
+	return out
+
 func gamepad_help_text() -> String:
 	if frame_controllers():
 		return "\n".join([
@@ -421,23 +465,10 @@ func gamepad_help_text() -> String:
 		"Click both thumbsticks to turn controller mode off.", "Press any button to continue."])
 
 func _send_gamepad_mode(abxy_layout: bool):
-	var head_pos = main.xr_camera.global_position
-	var left_pos = main.left_hand.global_position if main.left_hand else Vector3.ZERO
-	var right_pos = main.right_hand.global_position if main.right_hand else Vector3.ZERO
-
-	var left_alt = false
-	var right_alt = false
-	if btn_toggle == BtnToggle.HEAD:
-		_close_to_head = left_pos.distance_to(head_pos) < _close_dist or right_pos.distance_to(head_pos) < _close_dist
-		left_alt = left_pos.distance_to(head_pos) < _close_dist
-		right_alt = right_pos.distance_to(head_pos) < _close_dist
-	elif btn_toggle == BtnToggle.TILT:
-		if main.left_hand:
-			var left_roll = atan2(-main.left_hand.global_basis.x.y, main.left_hand.global_basis.x.x)
-			left_alt = left_roll > 0.5
-		if main.right_hand:
-			var right_roll = atan2(-main.right_hand.global_basis.x.y, main.right_hand.global_basis.x.x)
-			right_alt = right_roll < -0.5
+	var alternate := alternates()
+	var left_alt: bool = alternate[&"left"]
+	var right_alt: bool = alternate[&"right"]
+	if btn_toggle != BtnToggle.NONE:
 		_close_to_head = left_alt or right_alt
 
 	var button_flags: int = 0
@@ -462,37 +493,14 @@ func _send_gamepad_mode(abxy_layout: bool):
 	var frame := frame_controllers()
 	if frame:
 		button_flags = _frame_button_flags()
-	elif abxy_layout:
-		# left_a/left_b are physically X/Y; right_a/right_b are physically A/B
-		# (see the ax_button/by_button reads above - same "_a"/"_b" naming as
-		# PAD-HAND, just interpreted differently here).
-		if left_alt:
-			if left_a: button_flags |= 0x0002 # X -> DOWN
-			if left_b: button_flags |= 0x0001 # Y -> UP
-		else:
-			if left_a: button_flags |= 0x4000 # X -> X
-			if left_b: button_flags |= 0x8000 # Y -> Y
-
-		if right_alt:
-			if right_a: button_flags |= 0x0008 # A -> RIGHT
-			if right_b: button_flags |= 0x0004 # B -> LEFT
-		else:
-			if right_a: button_flags |= 0x1000 # A -> A
-			if right_b: button_flags |= 0x2000 # B -> B
 	else:
-		if left_alt:
-			if left_a: button_flags |= 0x0002
-			if left_b: button_flags |= 0x0001
-		else:
-			if left_a: button_flags |= 0x0004
-			if left_b: button_flags |= 0x0008
-
-		if right_alt:
-			if right_a: button_flags |= 0x4000
-			if right_b: button_flags |= 0x8000
-		else:
-			if right_a: button_flags |= 0x1000
-			if right_b: button_flags |= 0x2000
+		var type := CtrlType.PAD_ABXY if abxy_layout else CtrlType.GAMEPAD
+		var left_keys := face_flags(&"left", left_alt, type)
+		var right_keys := face_flags(&"right", right_alt, type)
+		if left_a: button_flags |= left_keys["ax"]
+		if left_b: button_flags |= left_keys["by"]
+		if right_a: button_flags |= right_keys["ax"]
+		if right_b: button_flags |= right_keys["by"]
 
 	if not frame:
 		if lg_val > 0.5: button_flags |= 0x0100

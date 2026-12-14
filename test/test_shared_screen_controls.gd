@@ -85,6 +85,22 @@ func _run():
 	assert(not screens[2].comp_corner_viewport.get_node("ShortcutStrip").visible, "Top-only visibility must not show the bottom bar")
 	assert(not screens[2].comp_corner_rects[0].visible)
 	assert(origin.get_child_count() == 4, "Independent top/bottom visibility must retain one layer per screen")
+	# The controller-mode button guide borrows the primary's controls layer.
+	var key := {"at": Vector2(128, 128), "flag": ControllerMapper.PAD_A, "held": false}
+	var guide := {&"left": [key], &"right": [key]}
+	controls.update(screens, true, true, true, null, screens[0], null, screens[0], guide)
+	assert(origin.get_child_count() == 4, "The button guide must not add a composition layer")
+	for screen in screens:
+		assert(screen.comp_corner_layer.visible == (screen == screens[0]))
+	var guide_viewport := screens[0].comp_corner_viewport
+	assert(guide_viewport.get_node("ButtonGuideLeft").visible and guide_viewport.get_node("ButtonGuideRight").visible)
+	assert(not guide_viewport.get_node("ShortcutStrip").visible)
+	assert(guide_viewport.size.x == ControllerKeyGuide.ATLAS_WIDTH and guide_viewport.size.y < 300, "Only a thin strip")
+	# Guide off: hidden, and pointing shows the usual controls again.
+	controls.update(screens, true, true, true, null, null, null, screens[0], {})
+	assert(not screens[0].comp_corner_layer.visible and not guide_viewport.get_node("ButtonGuideLeft").visible)
+	controls.update(screens, true, true, true, null, screens[0], null, screens[0], {})
+	assert(guide_viewport.get_node("ShortcutStrip").visible and guide_viewport.size.x == CompositionScreenControls.CORNER_ATLAS_WIDTH)
 	var menu := Menu.new()
 	owner.screen_sources.menu_screen = screens[0]
 	owner.screen_sources.menu = menu

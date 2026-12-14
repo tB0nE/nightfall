@@ -45,7 +45,8 @@ func setup(scene_root: Node, xr_origin: Node3D, shortcuts: ScreenShortcutBar,
 ## A screen's controls layer is submitted only while it is pointed at (pointed_screen) or its
 ## controls are revealed: the headset composites at most 16 layers a frame.
 func update(screens: Array, active: bool, grab_bars_enabled: bool,
-		corners_enabled: bool, revealed_screen: VRScreen, pointed_screen: VRScreen = null, browser_screen: VRScreen = null) -> void:
+		corners_enabled: bool, revealed_screen: VRScreen, pointed_screen: VRScreen = null, browser_screen: VRScreen = null,
+		primary: VRScreen = null, guide_keys: Dictionary = {}) -> void:
 	for screen in screens:
 		var provider = _scene_root.screen_sources.browser_for_screen(screen) if _scene_root else null
 		# stop() owns the three-frame retirement window. Never submit its
@@ -55,6 +56,12 @@ func update(screens: Array, active: bool, grab_bars_enabled: bool,
 			continue
 		if _scene_root and _scene_root.comp:
 			_scene_root.comp.refresh_browser_screen(screen)
+		var guide := guide_keys if screen == primary and not _menu_busy(screen) else {}
+		if screen.comp_corner_viewport:
+			ControllerKeyGuide.draw(screen.comp_corner_viewport, screen.mesh_size, guide)
+		if not guide.is_empty():
+			_show_button_guide(screen)
+			continue
 		var pointed: bool = (screen == revealed_screen or screen == pointed_screen) and not screen.controls_locked()
 		_update_corners(
 			screen,
@@ -97,7 +104,7 @@ func _update_corners(screen: VRScreen, active: bool, artwork_visible: bool, grab
 	if not layer or not screen.comp_corner_viewport:
 		return
 	var menu = _scene_root.screen_sources.menu_for_screen(screen) if _scene_root else null
-	if menu != null and (menu.get("popup") == "packing_confirmation" or (_scene_root != null and _scene_root.screen_sources.get("dragged_tab_source") == screen)):
+	if _menu_busy(screen):
 		active = true
 		browser_visible = true
 	# Seed hidden top-hover geometry without needing to reveal the bottom bar.
@@ -113,21 +120,7 @@ func _update_corners(screen: VRScreen, active: bool, artwork_visible: bool, grab
 	var margin := maxf(corner_size, grab_margin)
 	if menu: margin = maxf(margin, screen.mesh_size.x * ScreenTabStrip.TOP_MARGIN_RATIO)
 	var surface_size := screen.mesh_size + Vector2(corner_size * 2.0, margin * 2.0)
-	var radius := maxf(screen._comp_cyl_radius - 0.003, 0.001)
-	layer.set_radius(radius)
-	layer.set_central_angle(surface_size.x / radius)
-	layer.set_aspect_ratio(surface_size.x / surface_size.y)
-	layer.global_position = screen._comp_cyl_center
-	layer.global_rotation = screen.global_rotation
-	# On the sphere grid the controls are a band of the same sphere, so they warp with the screen.
-	var band_frame := Transform3D.IDENTITY
-	var band_half := 0.0
-	if screen.on_sphere():
-		band_frame = ScreenPlacementGrid.sphere_frame(screen.global_transform, screen.surface_lat, screen.sphere_r())
-		band_half = surface_size.y * 0.5 * screen.lat_scale()
-	SphereLayers.sync(layer, screen.on_sphere(), band_frame, screen.sphere_r() + 0.003,
-		surface_size.x / maxf(screen.placement_radius, 0.001), screen.band_mid() + band_half,
-		screen.band_mid() - band_half, 998)
+	_fit_layer(screen, surface_size)
 	var viewport := screen.comp_corner_viewport
 	var viewport_height := maxi(1, roundi(CORNER_ATLAS_WIDTH * surface_size.y / surface_size.x))
 	var wanted_size := Vector2i(CORNER_ATLAS_WIDTH, viewport_height)
@@ -155,6 +148,51 @@ func _update_corners(screen: VRScreen, active: bool, artwork_visible: bool, grab
 	if _scene_root and _scene_root.get("placement_grid") != null:
 		_scene_root.placement_grid.update_composition_guide(screen, surface_size)
 	_set_layer_active(layer, active)
+
+## Lays the controls layer over the screen, following its curve.
+func _fit_layer(screen: VRScreen, surface_size: Vector2) -> void:
+	var layer := screen.comp_corner_layer
+	var radius := maxf(screen._comp_cyl_radius - 0.003, 0.001)
+	layer.set_radius(radius)
+	layer.set_central_angle(surface_size.x / radius)
+	layer.set_aspect_ratio(surface_size.x / surface_size.y)
+	layer.global_position = screen._comp_cyl_center
+	layer.global_rotation = screen.global_rotation
+	# On the sphere grid the controls are a band of the same sphere, so they warp with the screen.
+	var band_frame := Transform3D.IDENTITY
+	var band_half := 0.0
+	if screen.on_sphere():
+		band_frame = ScreenPlacementGrid.sphere_frame(screen.global_transform, screen.surface_lat, screen.sphere_r())
+		band_half = surface_size.y * 0.5 * screen.lat_scale()
+	SphereLayers.sync(layer, screen.on_sphere(), band_frame, screen.sphere_r() + 0.003,
+		surface_size.x / maxf(screen.placement_radius, 0.001), screen.band_mid() + band_half,
+		screen.band_mid() - band_half, 998)
+
+## The screen's menu is asking something, or one of its tabs is being dragged.
+func _menu_busy(screen: VRScreen) -> bool:
+	var menu = _scene_root.screen_sources.menu_for_screen(screen) if _scene_root else null
+	return menu != null and (menu.get("popup") == "packing_confirmation" \
+		or _scene_root.screen_sources.get("dragged_tab_source") == screen)
+
+## Controller mode: the layer becomes a strip across the screen's middle, just
+## long enough to show the button guide past both edges. Nothing is pointed
+## at, so its usual controls aren't needed; _update_corners restores them.
+func _show_button_guide(screen: VRScreen) -> void:
+	var viewport := screen.comp_corner_viewport
+	if not screen.comp_corner_layer or not viewport:
+		return
+	var menu = _scene_root.screen_sources.menu_for_screen(screen) if _scene_root else null
+	if menu: menu.hide_controls()
+	var strip := viewport.get_node_or_null("ShortcutStrip") as Control
+	if strip: strip.visible = false
+	for rect in screen.comp_corner_rects:
+		if rect: rect.visible = false
+	var surface_size := ControllerKeyGuide.strip_size(screen.mesh_size)
+	_fit_layer(screen, surface_size)
+	var wanted_size := ControllerKeyGuide.viewport_size(surface_size)
+	if viewport.size != wanted_size:
+		viewport.size = wanted_size
+	_set_layer_active(screen.comp_corner_layer, true)
 
 func _make_viewport(viewport_name: String, viewport_size: Vector2i) -> SubViewport:
 	var viewport := SubViewport.new()

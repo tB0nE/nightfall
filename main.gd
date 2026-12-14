@@ -556,6 +556,7 @@ var _ui_brightness_btn: Button
 var _ui_contrast_btn: Button
 var _ui_gamma_btn: Button
 var _ui_grip_scroll_btn: Button
+var _ui_button_guide_btn: Button
 var _ui_extended_bitrate_btn: Button
 var _ui_ambient_btn: Button
 var _ui_ambient_color_btn: Button
@@ -1197,7 +1198,8 @@ func _update_grab_bar_layers():
 		DEBUG_COMP_CORNERS,
 		screen_shortcuts.revealed_screen if screen_shortcuts else null,
 		screen_shortcuts.pointed_screen if screen_shortcuts else null,
-		screen_shortcuts.browser_screen if screen_shortcuts else null)
+		screen_shortcuts.browser_screen if screen_shortcuts else null,
+		primary_screen, ControllerKeyGuide.current_keys(self) if comp.in_use else {})
 
 func exit_app():
 	if browser_prototype:
@@ -1278,6 +1280,7 @@ func _on_stream_started():
 	welcome_screen.reset_connect_button()
 	ui_controller.set_disconnect_visible(true)
 	_log("[STREAM] Connection started!")
+	if controller_mapper: controller_mapper.announce_on_stream_start()
 	settings_controller.apply_audio_boost()
 	stream_manager.watch_audio_output()
 	if not comp.in_use:
@@ -2831,6 +2834,7 @@ func _process_button_input():
 	var trackpad_blocked: bool = virtual_keyboard != null and (virtual_keyboard.trackpad_active or virtual_keyboard.thumbstick_exit_flag)
 	for action in primary_controller_shortcuts.poll(side, menu, keyboard, stick, other_stick, blocked, trackpad_blocked):
 		screen_shortcuts.invoke(action)
+	_process_reset_hold()
 	if not stick and virtual_keyboard: virtual_keyboard.thumbstick_exit_flag = false
 	if _startup_reposition >= 0 and is_xr_active:
 		match _startup_reposition:
@@ -2842,6 +2846,26 @@ func _process_button_input():
 			2:  # Position screen in front of user
 				_reposition_screen_and_ui(true)
 				_startup_reposition = -1
+
+## Hold left ☰ for RESET_HOLD_SEC to reset the workspace (#121). Not in
+## controller mode, where the button is the game's Back.
+const RESET_HOLD_SEC := 1.0
+var _reset_hold_since := -1.0
+var _reset_hold_fired := false
+
+func _process_reset_hold() -> void:
+	var held: bool = left_hand != null and not _is_using_hands and left_hand.is_button_pressed("menu_button") \
+		and not (controller_mapper != null and controller_mapper.is_active())
+	if not held:
+		_reset_hold_since = -1.0
+		_reset_hold_fired = false
+		return
+	var now := Time.get_ticks_msec() / 1000.0
+	if _reset_hold_since < 0.0:
+		_reset_hold_since = now
+	elif not _reset_hold_fired and now - _reset_hold_since >= RESET_HOLD_SEC:
+		_reset_hold_fired = true
+		if workspace_stability: workspace_stability.reset_to_viewer()
 
 func reset_primary_shortcuts() -> void:
 	primary_controller_shortcuts.reset()
@@ -3097,6 +3121,7 @@ func _notification(what):
 		state_manager.save_state()
 		video_presentation.shutdown()
 	elif what == NOTIFICATION_APPLICATION_PAUSED:
+		if workspace_stability: workspace_stability.log_primary("Paused")
 		if clipboard_sharing: clipboard_sharing.cancel()
 		# Keep Meteor's owned game/transport alive during headset handoffs.
 		var preparing_xr := welcome_screen != null and welcome_screen.retains_xr_lease_during_timing_transition()
@@ -3116,6 +3141,9 @@ func _notification(what):
 		if xr_interaction:
 			xr_interaction.set_application_suspended(false)
 		_schedule_xr_surface_refresh("application resumed")
+		if workspace_stability:
+			workspace_stability.log_primary("Resumed")
+			workspace_stability.note_resumed()
 
 func _input(event):
 	if pcvr_handover.menu_only:
@@ -3195,6 +3223,9 @@ func _anchor_to_primary(node: Node3D, offset: Vector3, rot_y: float, rot_x: floa
 	node.global_position = primary_screen.global_position + primary_screen.global_transform.basis * offset
 	node.rotation.y = primary_screen.global_rotation.y + rot_y
 	node.rotation.x = rot_x
+	node.rotation.z = 0.0 # Moving the whole workspace can leave it rolled.
+	if is_instance_valid(xr_camera):
+		ReachLimit.pull_in(node, xr_camera.global_position)
 
 func set_primary_screen(s: VRScreen) -> void:
 	if s == primary_screen or not screens.has(s):
@@ -3235,6 +3266,7 @@ func _set_ui_position():
 		var to_cam = (cam_pos - ui_panel_3d.global_position).normalized()
 		ui_panel_3d.rotation.y = atan2(to_cam.x, to_cam.z)
 		ui_panel_3d.rotation.x = -0.15
+		ui_panel_3d.rotation.z = 0.0
 		_save_ui_offset()
 
 func _save_ui_offset():
@@ -3262,6 +3294,7 @@ func _set_ui_visible(vis: bool):
 			var to_cam = (cam_pos - ui_panel_3d.global_position).normalized()
 			ui_panel_3d.rotation.y = atan2(to_cam.x, to_cam.z)
 			ui_panel_3d.rotation.x = -0.15
+			ui_panel_3d.rotation.z = 0.0
 			_save_ui_offset()
 	elif is_xr_active:
 		_save_ui_offset()
