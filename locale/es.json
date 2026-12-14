@@ -278,5 +278,18 @@
 	"Already use Sunshine, Apollo or another Moonlight-compatible host? Nightfall works with it too.": "¿Ya usas Sunshine, Apollo u otro host compatible con Moonlight? Nightfall también funciona con él.",
 	"Find My PC": "Buscar mi PC",
 	"Balanced Pacing": "Vídeo fluido",
-	"Smooths frame delivery with extra delay.": "Vídeo más fluido a cambio de un retardo adicional."
+	"Smooths frame delivery with extra delay.": "Vídeo más fluido a cambio de un retardo adicional.",
+	"Select Monitor": "Seleccionar monitor",
+	"Start on": "Empezar en",
+	"PC monitor": "Monitor del PC",
+	"Monitor %d": "Monitor %d",
+	"main": "principal",
+	"Virtual monitor": "Monitor virtual",
+	"Refresh rate": "Frecuencia de actualización",
+	"The refresh rate is the stream's frame rate.": "La frecuencia de actualización es la de fotogramas del stream.",
+	"Virtual monitors need Nightfall Meteor on this PC.": "Los monitores virtuales necesitan Nightfall Meteor en este PC.",
+	"Same as the PC's monitor": "Igual que el monitor del PC",
+	"Last stream: %s": "Último stream: %s",
+	"Last stream: none yet": "Último stream: ninguno aún",
+	"Virtual monitors need Nightfall Meteor on this PC. Using its monitor instead.": "Los monitores virtuales necesitan Nightfall Meteor en este PC. Se usa su monitor."
 }

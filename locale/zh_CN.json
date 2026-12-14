@@ -278,5 +278,18 @@
 	"Already use Sunshine, Apollo or another Moonlight-compatible host? Nightfall works with it too.": "已经在用 Sunshine、Apollo 或其他兼容 Moonlight 的主机？Nightfall 也能配合使用。",
 	"Find My PC": "查找我的电脑",
 	"Balanced Pacing": "平滑视频",
-	"Smooths frame delivery with extra delay.": "同步视频，稍微增加延迟。"
+	"Smooths frame delivery with extra delay.": "同步视频，稍微增加延迟。",
+	"Select Monitor": "选择显示器",
+	"Start on": "启动于",
+	"PC monitor": "电脑显示器",
+	"Monitor %d": "显示器 %d",
+	"main": "主",
+	"Virtual monitor": "虚拟显示器",
+	"Refresh rate": "刷新率",
+	"The refresh rate is the stream's frame rate.": "刷新率即串流的帧率。",
+	"Virtual monitors need Nightfall Meteor on this PC.": "虚拟显示器需要这台电脑上运行 Nightfall Meteor。",
+	"Same as the PC's monitor": "与电脑显示器相同",
+	"Last stream: %s": "上次串流：%s",
+	"Last stream: none yet": "上次串流：暂无",
+	"Virtual monitors need Nightfall Meteor on this PC. Using its monitor instead.": "虚拟显示器需要这台电脑上运行 Nightfall Meteor。改用电脑的显示器。"
 }

@@ -278,5 +278,18 @@
 	"Already use Sunshine, Apollo or another Moonlight-compatible host? Nightfall works with it too.": "Уже используете Sunshine, Apollo или другой хост, совместимый с Moonlight? Nightfall работает и с ним.",
 	"Find My PC": "Найти мой ПК",
 	"Balanced Pacing": "Плавное видео",
-	"Smooths frame delivery with extra delay.": "Плавное видео с дополнительной задержкой."
+	"Smooths frame delivery with extra delay.": "Плавное видео с дополнительной задержкой.",
+	"Select Monitor": "Выбрать монитор",
+	"Start on": "Начинать с",
+	"PC monitor": "Монитор ПК",
+	"Monitor %d": "Монитор %d",
+	"main": "основной",
+	"Virtual monitor": "Виртуальный монитор",
+	"Refresh rate": "Частота обновления",
+	"The refresh rate is the stream's frame rate.": "Частота обновления равна частоте кадров трансляции.",
+	"Virtual monitors need Nightfall Meteor on this PC.": "Для виртуальных мониторов нужен Nightfall Meteor на этом ПК.",
+	"Same as the PC's monitor": "Как у монитора ПК",
+	"Last stream: %s": "Последняя трансляция: %s",
+	"Last stream: none yet": "Последняя трансляция: пока нет",
+	"Virtual monitors need Nightfall Meteor on this PC. Using its monitor instead.": "Для виртуальных мониторов нужен Nightfall Meteor на этом ПК. Используется его монитор."
 }

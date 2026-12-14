@@ -278,5 +278,18 @@
 	"Already use Sunshine, Apollo or another Moonlight-compatible host? Nightfall works with it too.": "Už používáte Sunshine, Apollo nebo jiného hostitele kompatibilního s Moonlight? Nightfall funguje i s ním.",
 	"Find My PC": "Najít můj počítač",
 	"Balanced Pacing": "Plynulé video",
-	"Smooths frame delivery with extra delay.": "Plynulejší video za cenu vyššího zpoždění."
+	"Smooths frame delivery with extra delay.": "Plynulejší video za cenu vyššího zpoždění.",
+	"Select Monitor": "Vybrat monitor",
+	"Start on": "Začít na",
+	"PC monitor": "Monitor PC",
+	"Monitor %d": "Monitor %d",
+	"main": "hlavní",
+	"Virtual monitor": "Virtuální monitor",
+	"Refresh rate": "Obnovovací frekvence",
+	"The refresh rate is the stream's frame rate.": "Obnovovací frekvence je snímková frekvence streamu.",
+	"Virtual monitors need Nightfall Meteor on this PC.": "Virtuální monitory vyžadují na tomto PC Nightfall Meteor.",
+	"Same as the PC's monitor": "Stejně jako monitor PC",
+	"Last stream: %s": "Poslední stream: %s",
+	"Last stream: none yet": "Poslední stream: zatím žádný",
+	"Virtual monitors need Nightfall Meteor on this PC. Using its monitor instead.": "Virtuální monitory vyžadují na tomto PC Nightfall Meteor. Použije se jeho monitor."
 }

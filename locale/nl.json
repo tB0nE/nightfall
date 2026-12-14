@@ -278,5 +278,18 @@
 	"Already use Sunshine, Apollo or another Moonlight-compatible host? Nightfall works with it too.": "Gebruik je al Sunshine, Apollo of een andere Moonlight-compatibele host? Nightfall werkt daar ook mee.",
 	"Find My PC": "Mijn pc zoeken",
 	"Balanced Pacing": "Vloeiende video",
-	"Smooths frame delivery with extra delay.": "Vloeiendere video met extra vertraging."
+	"Smooths frame delivery with extra delay.": "Vloeiendere video met extra vertraging.",
+	"Select Monitor": "Monitor kiezen",
+	"Start on": "Starten op",
+	"PC monitor": "Pc-monitor",
+	"Monitor %d": "Monitor %d",
+	"main": "hoofd",
+	"Virtual monitor": "Virtuele monitor",
+	"Refresh rate": "Verversingssnelheid",
+	"The refresh rate is the stream's frame rate.": "De verversingssnelheid is de framerate van de stream.",
+	"Virtual monitors need Nightfall Meteor on this PC.": "Virtuele monitoren hebben Nightfall Meteor op deze pc nodig.",
+	"Same as the PC's monitor": "Gelijk aan de monitor van de pc",
+	"Last stream: %s": "Laatste stream: %s",
+	"Last stream: none yet": "Laatste stream: nog geen",
+	"Virtual monitors need Nightfall Meteor on this PC. Using its monitor instead.": "Virtuele monitoren hebben Nightfall Meteor op deze pc nodig. De monitor van de pc wordt gebruikt."
 }

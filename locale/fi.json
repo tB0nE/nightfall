@@ -278,5 +278,18 @@
 	"Already use Sunshine, Apollo or another Moonlight-compatible host? Nightfall works with it too.": "Käytätkö jo Sunshinea, Apolloa tai muuta Moonlight-yhteensopivaa isäntää? Nightfall toimii myös sen kanssa.",
 	"Find My PC": "Etsi tietokoneeni",
 	"Balanced Pacing": "Tasainen video",
-	"Smooths frame delivery with extra delay.": "Tasaisempi video pienellä lisäviiveellä."
+	"Smooths frame delivery with extra delay.": "Tasaisempi video pienellä lisäviiveellä.",
+	"Select Monitor": "Valitse näyttö",
+	"Start on": "Aloita näytöllä",
+	"PC monitor": "PC:n näyttö",
+	"Monitor %d": "Näyttö %d",
+	"main": "pää",
+	"Virtual monitor": "Virtuaalinäyttö",
+	"Refresh rate": "Virkistystaajuus",
+	"The refresh rate is the stream's frame rate.": "Virkistystaajuus on striimin kuvataajuus.",
+	"Virtual monitors need Nightfall Meteor on this PC.": "Virtuaalinäytöt vaativat Nightfall Meteorin tällä PC:llä.",
+	"Same as the PC's monitor": "Sama kuin PC:n näyttö",
+	"Last stream: %s": "Viimeisin striimi: %s",
+	"Last stream: none yet": "Viimeisin striimi: ei vielä",
+	"Virtual monitors need Nightfall Meteor on this PC. Using its monitor instead.": "Virtuaalinäytöt vaativat Nightfall Meteorin tällä PC:llä. Käytetään sen näyttöä."
 }

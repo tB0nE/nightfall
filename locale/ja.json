@@ -278,5 +278,18 @@
 	"Already use Sunshine, Apollo or another Moonlight-compatible host? Nightfall works with it too.": "Sunshine、Apollo などの Moonlight 互換ホストをすでにお使いですか？Nightfall はそれでも動作します。",
 	"Find My PC": "PCを探す",
 	"Balanced Pacing": "映像同期",
-	"Smooths frame delivery with extra delay.": "映像を同期し、表示をわずかに遅らせます。"
+	"Smooths frame delivery with extra delay.": "映像を同期し、表示をわずかに遅らせます。",
+	"Select Monitor": "モニターを選択",
+	"Start on": "開始画面",
+	"PC monitor": "PCのモニター",
+	"Monitor %d": "モニター %d",
+	"main": "メイン",
+	"Virtual monitor": "仮想モニター",
+	"Refresh rate": "リフレッシュレート",
+	"The refresh rate is the stream's frame rate.": "リフレッシュレートはストリームのフレームレートです。",
+	"Virtual monitors need Nightfall Meteor on this PC.": "仮想モニターにはこのPCにNightfall Meteorが必要です。",
+	"Same as the PC's monitor": "PCのモニターと同じ",
+	"Last stream: %s": "前回のストリーム: %s",
+	"Last stream: none yet": "前回のストリーム: なし",
+	"Virtual monitors need Nightfall Meteor on this PC. Using its monitor instead.": "仮想モニターにはこのPCにNightfall Meteorが必要です。PCのモニターを使います。"
 }

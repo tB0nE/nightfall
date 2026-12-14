@@ -278,5 +278,18 @@
 	"Already use Sunshine, Apollo or another Moonlight-compatible host? Nightfall works with it too.": "Använder du redan Sunshine, Apollo eller en annan Moonlight-kompatibel värd? Nightfall fungerar med den också.",
 	"Find My PC": "Hitta min dator",
 	"Balanced Pacing": "Jämn video",
-	"Smooths frame delivery with extra delay.": "Jämnare video med extra fördröjning."
+	"Smooths frame delivery with extra delay.": "Jämnare video med extra fördröjning.",
+	"Select Monitor": "Välj skärm",
+	"Start on": "Starta på",
+	"PC monitor": "PC-skärm",
+	"Monitor %d": "Skärm %d",
+	"main": "huvud",
+	"Virtual monitor": "Virtuell skärm",
+	"Refresh rate": "Uppdateringsfrekvens",
+	"The refresh rate is the stream's frame rate.": "Uppdateringsfrekvensen är strömmens bildfrekvens.",
+	"Virtual monitors need Nightfall Meteor on this PC.": "Virtuella skärmar kräver Nightfall Meteor på den här datorn.",
+	"Same as the PC's monitor": "Samma som datorns skärm",
+	"Last stream: %s": "Senaste ström: %s",
+	"Last stream: none yet": "Senaste ström: ingen än",
+	"Virtual monitors need Nightfall Meteor on this PC. Using its monitor instead.": "Virtuella skärmar kräver Nightfall Meteor på den här datorn. Använder dess skärm i stället."
 }

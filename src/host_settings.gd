@@ -70,3 +70,15 @@ var virtual_display_max_count: int = 0
 var virtual_display_count: int = 0
 ## Capture only the virtual monitors; the physical ones stay on the desk and out of the stream.
 var virtual_only: bool = false
+## Connection Settings: the screen the next connection starts on, cleared once
+## used. "" as the last stream had it, "physical:<output>" that PC monitor
+## alone ("physical:" the PC's main one), "virtual" one virtual monitor alone
+## (needs Meteor).
+var start_screen: String = ""
+## The virtual monitor's size; zero is the size of the PC's main monitor.
+var start_virtual_size: Vector2i = Vector2i.ZERO
+## The PC's monitors as the last stream found them: {label, width, height, primary}.
+var known_monitors: Array = []
+## What the last stream's primary screen was, for Connection Settings.
+## {virtual, label, width, height}; empty before the first stream.
+var last_primary: Dictionary = {}
