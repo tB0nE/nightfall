@@ -1393,6 +1393,7 @@ void NightfallXrRenderer::stop_stream() {
 			}
 			if (hdr_lut_texture) glDeleteTextures(1, &hdr_lut_texture);
 			if (overlay_texture) glDeleteTextures(1, &overlay_texture);
+			overlay_source_texture = 0;
 			if (depth_sync_textures[0]) {
 				glDeleteTextures(DEPTH_SYNC_RING_SIZE, depth_sync_textures);
 			}
@@ -2241,10 +2242,19 @@ void NightfallXrRenderer::render_video_frame(uint32_t p_oes_texture_id, uint32_t
 		glUniform1f(uniforms.eye_index, (float)eye);
 		glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 	}
-	if (overlay_visible && overlay_has_content && overlay_texture != 0) {
+	const GLuint overlay_draw_texture = overlay_source_texture != 0 ? overlay_source_texture
+			: (overlay_has_content ? overlay_texture : 0);
+	if (overlay_visible && overlay_draw_texture != 0) {
+		// Regions are in the uploaded (bottom-up) layout; a top-down source
+		// has the same rows mirrored.
+		const bool top_down = overlay_source_texture != 0 && overlay_source_top_down;
+		auto overlay_region = [top_down](GLint location, float x, float y, float w, float h) {
+			if (top_down) glUniform4f(location, x, 1.0f - y, w, -h);
+			else glUniform4f(location, x, y, w, h);
+		};
 		glUseProgram(overlay_program);
 		glActiveTexture(GL_TEXTURE0);
-		glBindTexture(GL_TEXTURE_2D, overlay_texture);
+		glBindTexture(GL_TEXTURE_2D, overlay_draw_texture);
 		glEnable(GL_BLEND);
 		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 		const GLint region = glGetUniformLocation(overlay_program, "u_region");
@@ -2257,12 +2267,12 @@ void NightfallXrRenderer::render_video_frame(uint32_t p_oes_texture_id, uint32_t
 		for (int eye = 0; eye < 2; eye++) {
 			// The shared atlas is flipped before upload. Keep stats top-left;
 			// draw its notification strip at the centre of the same eye image.
-			glUniform4f(region, 0.0f, 448.0f / OVERLAY_HEIGHT, 768.0f / OVERLAY_WIDTH, 512.0f / OVERLAY_HEIGHT);
+			overlay_region(region, 0.0f, 448.0f / OVERLAY_HEIGHT, 768.0f / OVERLAY_WIDTH, 512.0f / OVERLAY_HEIGHT);
 			const int left = eye * output_width + BEZEL_RESERVE;
 			glViewport(left + margin, BEZEL_RESERVE + video_height - margin - stats_h, stats_w, stats_h);
 			glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 			if (message_pixels > 0) {
-				glUniform4f(region, 0.0f, (4.0f + (440.0f - message_pixels) * 0.5f) / OVERLAY_HEIGHT, 1.0f, (float)message_pixels / OVERLAY_HEIGHT);
+				overlay_region(region, 0.0f, (4.0f + (440.0f - message_pixels) * 0.5f) / OVERLAY_HEIGHT, 1.0f, (float)message_pixels / OVERLAY_HEIGHT);
 				glViewport(left + (video_width - message_w) / 2, BEZEL_RESERVE + (video_height - message_h) / 2, message_w, message_h);
 				glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 			}
@@ -3078,6 +3088,14 @@ void NightfallXrRenderer::upload_overlay(PackedByteArray p_pixels, int p_width, 
 
 void NightfallXrRenderer::set_overlay_message_height(int p_height) {
 	overlay_message_height.store(std::clamp(p_height, 0, 440), std::memory_order_relaxed);
+}
+
+void NightfallXrRenderer::set_overlay_source(int64_t p_texture_id, bool p_top_down) {
+	if (overlay_source_texture != (GLuint)p_texture_id) {
+		XR_LOG("In-screen statistics sampled from Godot texture %d", (int)p_texture_id);
+	}
+	overlay_source_texture = (GLuint)p_texture_id;
+	overlay_source_top_down = p_top_down;
 }
 
 void NightfallXrRenderer::set_overlay_visible(bool p_visible) {

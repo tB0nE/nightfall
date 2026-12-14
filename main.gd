@@ -1639,6 +1639,22 @@ func _on_session_phase_changed(previous: int, current: int) -> void:
 	])
 	if ui_controller and screen_sources:
 		ui_controller.update_screen_sources()
+	_sync_stream_wifi_lock(current)
+
+var _stream_wifi_lock_held := false
+
+## A low-latency Wi-Fi lock while a stream is up (or coming back): without it
+## Android's background Wi-Fi scans froze the picture about once a minute.
+func _sync_stream_wifi_lock(phase: int) -> void:
+	var want := SessionLifecycle.holds_stream_network(phase)
+	if want == _stream_wifi_lock_held or OS.get_name() != "Android" or not Engine.has_singleton("JavaClassWrapper"):
+		return
+	var app = Engine.get_singleton("JavaClassWrapper").wrap("com.godot.game.GodotApp")
+	if app == null:
+		return
+	_stream_wifi_lock_held = want
+	var ok: bool = app.setStreamWifiLock(want)
+	_log("[NET] Low-latency Wi-Fi lock %s%s" % ["held" if want else "released", "" if ok else " (unavailable)"])
 
 func _init_modules():
 	screen_image_options = ScreenImageOptions.new(self)
