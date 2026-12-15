@@ -85,6 +85,16 @@ func run():
 	bridge.clipboard = {"ok":false}
 	await bridge.perform("paste",func():bridge.trace.append("paste"))
 	assert(bridge.trace == ["paste"], "Leave existing non-text paste behavior alone")
+	# Steam Frame: Klipper replies (after Steam's loader complaint) and /proc environ blocks.
+	var reply := Sharing.parse_klipper_reply("ERROR: ld.so: object 'x.so' from LD_PRELOAD cannot be preloaded\n{\"type\":\"s\",\"data\":[\"a \\\"b\\\"\\nc\"]}")
+	assert(reply.ok and reply.text == "a \"b\"\nc")
+	assert(not Sharing.parse_klipper_reply("").ok and not Sharing.parse_klipper_reply("Call failed: not activatable").ok)
+	var environ := "A=1".to_utf8_buffer() + PackedByteArray([0]) + "DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/dbus-x".to_utf8_buffer() + PackedByteArray([0])
+	assert(Sharing.env_value(environ, "DBUS_SESSION_BUS_ADDRESS") == "unix:path=/tmp/dbus-x" and Sharing.env_value(environ, "B") == "")
+	assert(OS.get_name() != "Linux" or not Sharing.read_proc("/proc/self/comm").is_empty(), "/proc files read despite their 0 length")
+	var kwin := {"name":"kwin_wayland_wr","bus":"unix:path=/tmp/a"}
+	assert(Sharing.klipper_buses([kwin, {"name":"plasmashell","bus":"unix:path=/tmp/p"}, kwin]) == ["--address=unix:path=/tmp/a","--address=unix:path=/tmp/p","--user"])
+	assert(Sharing.klipper_buses([]) == ["--user"])
 	owner.free()
 	print("All explicit clipboard direction, ordering, limit and stale-target tests passed")
 	quit()
