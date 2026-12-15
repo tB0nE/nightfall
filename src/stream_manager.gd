@@ -347,7 +347,7 @@ func _apply_start_screen() -> void:
 	if start.virtual:
 		host.virtual_display_count = 1
 		host.virtual_only = true
-		main.screen_sources.set_start_virtual_size(host.start_virtual_size)
+		main.screen_sources.set_start_virtual_size(host.start_virtual_size, host.start_virtual_refresh if host.virtual_refresh_supported else 0)
 		main._log("[STREAM] Starting on a virtual monitor (%s)" % ("PC size" if host.start_virtual_size == Vector2i.ZERO else "%dx%d" % [host.start_virtual_size.x, host.start_virtual_size.y]))
 		return
 	host.virtual_display_count = 0
@@ -794,6 +794,7 @@ func _on_v2_launch_response(response: Dictionary):
 			# gates control both monitor selection and capture-aspect resolution.
 			main.settings.host.is_polaris_host = true
 			main.settings.host.native_resolution = host_layout.frame_size
+			main.settings.host.virtual_refresh_supported = host_layout.virtual_refresh_supported
 			main.ui_controller.update_monitor_tab()
 			main.settings_controller.refresh_resolution_btn_label()
 			_start_outputs = ""

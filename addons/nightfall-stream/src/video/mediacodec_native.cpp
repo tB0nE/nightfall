@@ -42,6 +42,7 @@ void AndroidMediaCodec::_reset_event_state() {
     display_selected_.reset(); display_discarded_.clear();
     display_pacing_enabled_=false;
     display_xr_clock_=false;
+    two_phase_enabled_=false;
     if(timing_trace_) timing_trace_->surface_frames.reset();
     presentation_gate_.configure(false,steady_ns());
     pending_output_ = OutputEvent{};
@@ -338,8 +339,21 @@ void AndroidMediaCodec::_on_async_output_available(AMediaCodec *, void *userdata
         event.width = self->width_.load();
         event.height = self->height_.load();
         if(self->display_pacing_enabled_ && !(event.info.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM)) {
-            auto discarded=self->display_queue_.push(event);
-            if(discarded) self->display_discarded_.push_back(*discarded);
+            bool hold=true;
+            if(self->two_phase_enabled_ && self->display_xr_clock_) {
+                // Straight through, unless outputs arrive near the XR poll
+                // and this one lands in the half refresh before it.
+                const int64_t period=1000000000LL/(self->frame_rate_>0 ? self->frame_rate_ : 60);
+                hold=self->last_display_tick_ns_>0
+                    && self->two_phase_.hold(event.ready_ns-self->last_display_tick_ns_,period);
+            }
+            if(hold) {
+                auto discarded=self->display_queue_.push(event);
+                if(discarded) self->display_discarded_.push_back(*discarded);
+            } else {
+                self->two_phase_last_direct_pts_us_=event.info.presentationTimeUs;
+                self->available_output_events_.push_back(event);
+            }
         } else self->available_output_events_.push_back(event);
     }
     self->_notify_event();
@@ -487,6 +501,7 @@ bool AndroidMediaCodec::configure_presentation_gate(bool enabled) {
 void AndroidMediaCodec::_disable_display_pacing_locked() {
     display_pacing_enabled_=false;
     display_xr_clock_=false;
+    two_phase_enabled_=false;
     if(display_selected_) {
         available_output_events_.push_front(*display_selected_);
         display_selected_.reset();
@@ -516,8 +531,24 @@ void AndroidMediaCodec::tick_xr_pacing() {
         if(!display_selected_) {
             // Exactly one call per owning XR Surface poll. Do not apply the
             // Choreographer duplicate-vsync guard to genuine short XR frames.
-            display_selected_=display_queue_.on_frame(now,true);
-            if(display_selected_) {display_selected_->surface_time_ns=now;notify=true;}
+            if(two_phase_enabled_) {
+                // Release the newest held output; older ones, and any older
+                // than an output that already went straight through, are surplus.
+                int64_t stamp=now;
+                while(auto held=display_queue_.on_frame(stamp++,true)) {
+                    if(display_selected_) display_discarded_.push_back(*display_selected_);
+                    display_selected_=held;
+                }
+                if(display_selected_ && display_selected_->info.presentationTimeUs<two_phase_last_direct_pts_us_) {
+                    display_discarded_.push_back(*display_selected_);
+                    display_selected_.reset();
+                }
+                if(display_selected_) display_selected_->surface_time_ns=now;
+                if(display_selected_ || !display_discarded_.empty()) notify=true;
+            } else {
+                display_selected_=display_queue_.on_frame(now,true);
+                if(display_selected_) {display_selected_->surface_time_ns=now;notify=true;}
+            }
         } else if(timing_trace_) timing_trace_->record(FrameTimingTrace::DisplayWorkerBusy,1);
     }
     if(notify) _notify_event();
@@ -528,7 +559,7 @@ int AndroidMediaCodec::get_display_pacing_capacity() {
     return display_pacing_enabled_ ? display_queue_.capacity() : 0;
 }
 
-bool AndroidMediaCodec::configure_display_pacing(bool enabled, int queue_capacity, bool xr_clock) {
+bool AndroidMediaCodec::configure_display_pacing(bool enabled, int queue_capacity, bool xr_clock, bool two_phase) {
     if(queue_capacity != 1 && queue_capacity != 2) return false;
     std::lock_guard<std::mutex> control(display_control_mutex_);
     {
@@ -552,6 +583,8 @@ bool AndroidMediaCodec::configure_display_pacing(bool enabled, int queue_capacit
         available_output_events_.clear();
         display_pacing_enabled_=true;
         display_xr_clock_=xr_clock;
+        two_phase_enabled_=two_phase && xr_clock;
+        two_phase_.reset(); two_phase_last_direct_pts_us_=-1;
         display_start_ns_=steady_ns(); last_display_tick_ns_=0;
         if(timing_trace_) timing_trace_->surface_frames.enable();
     }

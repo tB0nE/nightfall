@@ -54,6 +54,8 @@ var monitors: Array[MonitorSpec] = []
 ## together and no gap between selected monitors has to be filled.
 var any_selection: bool = false
 var virtual_modes_supported := false
+## The host makes each virtual monitor at the refresh the client asks for (virtual_modes=WxH@HZ).
+var virtual_refresh_supported := false
 var packing_profiled := false
 var packing_budget_version := 0
 
@@ -69,6 +71,7 @@ func to_dict() -> Dictionary:
 		"monitors": mons,
 		"any_selection": any_selection,
 		"virtual_modes_supported": virtual_modes_supported,
+		"virtual_refresh_supported": virtual_refresh_supported,
 		"packing_profiled": packing_profiled,
 		"packing_budget_version": packing_budget_version,
 	}
@@ -83,6 +86,7 @@ static func from_dict(d: Dictionary) -> ScreenLayout:
 	l.desktop_bounds = Rect2i(db[0], db[1], db[2], db[3])
 	l.any_selection = bool(d.get("any_selection", false))
 	l.virtual_modes_supported = bool(d.get("virtual_modes_supported", false))
+	l.virtual_refresh_supported = bool(d.get("virtual_refresh_supported", false))
 	l.packing_profiled = bool(d.get("packing_profiled", false))
 	l.packing_budget_version = int(d.get("packing_budget_version", 0))
 	l.monitors = []
@@ -214,6 +218,7 @@ func rescale_to(new_frame: Vector2i) -> ScreenLayout:
 	l.frame_size = new_frame
 	l.any_selection = any_selection
 	l.virtual_modes_supported = virtual_modes_supported
+	l.virtual_refresh_supported = virtual_refresh_supported
 	l.packing_profiled = packing_profiled
 	l.packing_budget_version = packing_budget_version
 	var sx := float(new_frame.x) / float(frame_size.x) if frame_size.x > 0 else 1.0

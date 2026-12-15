@@ -77,6 +77,10 @@ var virtual_only: bool = false
 var start_screen: String = ""
 ## The virtual monitor's size; zero is the size of the PC's main monitor.
 var start_virtual_size: Vector2i = Vector2i.ZERO
+## The virtual monitor's refresh in hertz; 0 leaves it to the PC.
+var start_virtual_refresh: int = 0
+## The PC makes virtual monitors at the refresh asked for (from its last screen plan).
+var virtual_refresh_supported: bool = false
 ## The PC's monitors as the last stream found them: {label, width, height, primary}.
 var known_monitors: Array = []
 ## What the last stream's primary screen was, for Connection Settings.

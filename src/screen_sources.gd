@@ -22,7 +22,13 @@ var switching_tab := false
 var _tab_stream_session := {}
 var _adding_monitor := false
 var virtual_sizes: Array[Vector2i] = []
+## Each virtual monitor's refresh in hertz, indexed as virtual_sizes; 0 leaves it to the host.
+var virtual_refreshes: Array[int] = []
+## The refresh the next virtual monitor is made at, picked before its size.
+var next_virtual_refresh := 0
 var _virtual_sizes_host: Variant = null
+## Refresh rates a virtual monitor can ask for, besides the host's own.
+const VIRTUAL_REFRESH_RATES: Array[int] = [240, 360, 480, 1000]
 var _browser_after_monitor_close: RefCounted
 
 func preserves_browser_on_stream_close() -> bool:
@@ -34,21 +40,59 @@ func preserves_browser_on_stream_close() -> bool:
 static func valid_virtual_size(size: Vector2i) -> bool:
 	return size == Vector2i.ZERO or (size.x >= 320 and size.y >= 240 and size.x <= 8192 and size.y <= 8192 and size.x % 2 == 0 and size.y % 2 == 0 and size.x * size.y <= 35389440)
 
+## Whether this host makes virtual monitors at the refresh asked for (Windows hosts).
+## The current plan says so, or before one arrives, this PC's last one did.
+func virtual_refresh_supported() -> bool:
+	var layout = main.get("layout")
+	if layout != null and layout.virtual_modes_supported and layout.virtual_refresh_supported: return true
+	var settings = main.get("settings")
+	return settings != null and settings.host != null and settings.host.virtual_refresh_supported
+
+## One virtual_modes entry: WxH, and @HZ when the host takes one.
+func _virtual_mode_text(size: Vector2i, hz: int) -> String:
+	var text := "%dx%d" % [size.x, size.y]
+	if hz > 0 and virtual_refresh_supported(): text += "@%d" % hz
+	return text
+
 func virtual_modes_query(count: int) -> String:
 	if _virtual_sizes_host != main.get("current_host_id"): return ""
 	var values := PackedStringArray()
 	var custom := false
 	for index in count:
 		var size := virtual_sizes[index] if index < virtual_sizes.size() else Vector2i.ZERO
-		custom = custom or size != Vector2i.ZERO
-		values.append("%dx%d" % [size.x, size.y])
+		var text := _virtual_mode_text(size, virtual_refresh(index))
+		custom = custom or text != "0x0"
+		values.append(text)
 	return ",".join(values) if custom else ""
 
-## Connection Settings' virtual monitor: the one the next launch asks for.
-func set_start_virtual_size(size: Vector2i) -> void:
-	virtual_sizes.clear()
+## The refresh virtual monitor `index` asks for; 0 leaves it to the host.
+func virtual_refresh(index: int) -> int:
+	if _virtual_sizes_host != main.get("current_host_id"): return 0
+	return virtual_refreshes[index] if index >= 0 and index < virtual_refreshes.size() else 0
+
+## Records virtual monitor `index`'s size and refresh. A new monitor (`last`) drops any
+## entries after it, as the host numbers virtual monitors by count.
+func _store_virtual_mode(index: int, size: Vector2i, hz: int, last: bool) -> void:
+	if _virtual_sizes_host != main.get("current_host_id"):
+		virtual_sizes.clear()
+		virtual_refreshes.clear()
 	_virtual_sizes_host = main.get("current_host_id")
-	virtual_sizes.append(size if valid_virtual_size(size) else Vector2i.ZERO)
+	if last or virtual_sizes.size() <= index: virtual_sizes.resize(index + 1)
+	if last or virtual_refreshes.size() <= index: virtual_refreshes.resize(index + 1)
+	virtual_sizes[index] = size
+	virtual_refreshes[index] = hz if hz in VIRTUAL_REFRESH_RATES else 0
+
+## The refresh picked for the next new virtual monitor, used once.
+func _take_next_refresh() -> int:
+	var hz := next_virtual_refresh
+	next_virtual_refresh = 0
+	return hz
+
+## Connection Settings' virtual monitor: the one the next launch asks for.
+func set_start_virtual_size(size: Vector2i, hz := 0) -> void:
+	virtual_sizes.clear()
+	virtual_refreshes.clear()
+	_store_virtual_mode(0, size if valid_virtual_size(size) else Vector2i.ZERO, hz, true)
 
 func _virtual_index(screen: VRScreen) -> int:
 	var layout = main.get("layout")
@@ -138,10 +182,7 @@ func add_monitor_tab(screen: VRScreen, virtual: bool = false, size: Vector2i = V
 	var controller = main.settings_controller
 	controller.sync_staged_from_current_layout()
 	if virtual:
-		if _virtual_sizes_host != main.get("current_host_id"): virtual_sizes.clear()
-		_virtual_sizes_host = main.get("current_host_id")
-		virtual_sizes.resize(virtual_count + 1)
-		virtual_sizes[virtual_count] = size
+		_store_virtual_mode(virtual_count, size, _take_next_refresh(), true)
 		controller.stage_virtual_count(virtual_count + 1)
 	else:
 		controller.stage_monitor_count(main._staged_physical_count + 1)
@@ -261,6 +302,7 @@ func close_monitor_screen(screen: VRScreen) -> bool:
 	if plan.physical.is_empty() and plan.virtual == 0:
 		_tab_stream_session = {}
 		virtual_sizes.clear()
+		virtual_refreshes.clear()
 		main.settings.host.virtual_display_count = 0
 		main.settings.host.virtual_only = false
 		main._staged_physical_count = 0
@@ -275,9 +317,12 @@ func close_monitor_screen(screen: VRScreen) -> bool:
 	var index := _virtual_index(screen)
 	if keep_monitor or keep_browser: screen.content_tabs.remove(closed_tab.id)
 	if plan.removed_virtual and index >= 0:
-		if _virtual_sizes_host != main.get("current_host_id"): virtual_sizes.clear()
+		if _virtual_sizes_host != main.get("current_host_id"):
+			virtual_sizes.clear()
+			virtual_refreshes.clear()
 		_virtual_sizes_host = main.get("current_host_id")
 		if index < virtual_sizes.size(): virtual_sizes.remove_at(index)
+		if index < virtual_refreshes.size(): virtual_refreshes.remove_at(index)
 		# The count-based host numbers the surviving virtuals from v1 again.
 		# Move their view/tab identities along with their size profiles.
 		_renumber_virtual_tabs(index)
@@ -412,11 +457,7 @@ func add_monitor_screen(virtual: bool = false, size: Vector2i = Vector2i.ZERO, m
 	# screen would duplicate a region without creating another captured output.
 	controller.sync_staged_from_current_layout()
 	if virtual:
-		if _virtual_sizes_host != main.get("current_host_id"):
-			virtual_sizes.clear()
-		_virtual_sizes_host = main.get("current_host_id")
-		virtual_sizes.resize(main._staged_virtual_count + 1)
-		virtual_sizes[main._staged_virtual_count] = size
+		_store_virtual_mode(main._staged_virtual_count, size, _take_next_refresh(), true)
 		controller.stage_virtual_count(main._staged_virtual_count + 1)
 	else:
 		controller.stage_monitor_count(main._staged_physical_count + 1)
@@ -482,12 +523,30 @@ func set_monitor_tab_resolution(screen: VRScreen, size: Vector2i) -> bool:
 	tab.resolution = size
 	var virtual_index := _virtual_index(screen)
 	if virtual_index >= 0:
-		if _virtual_sizes_host != main.get("current_host_id"): virtual_sizes.clear()
-		_virtual_sizes_host = main.get("current_host_id")
-		if virtual_sizes.size() <= virtual_index: virtual_sizes.resize(virtual_index + 1)
-		virtual_sizes[virtual_index] = size
+		_store_virtual_mode(virtual_index, size, virtual_refresh(virtual_index), false)
 		main.settings_controller._monitor_relaunch_required = true
 	# A tab override is session-local. Do not replace the saved Default Res.
+	if main.is_streaming: main.settings_controller._schedule_stream_restart()
+	changed.emit()
+	return true
+
+## Modify Screen on a virtual monitor: whether its refresh can be changed.
+func can_edit_monitor_tab_refresh(screen: VRScreen) -> bool:
+	return virtual_refresh_supported() and _virtual_index(screen) >= 0 and can_edit_monitor_tab_resolution(screen)
+
+## The refresh this screen's virtual monitor asks for; 0 leaves it to the host.
+func monitor_tab_refresh(screen: VRScreen) -> int:
+	return virtual_refresh(_virtual_index(screen)) if screen != null else 0
+
+## Sets this screen's virtual monitor refresh (0: the host's own) and relaunches to apply it.
+func set_monitor_tab_refresh(screen: VRScreen, hz: int) -> bool:
+	if not can_edit_monitor_tab_refresh(screen): return false
+	if hz != 0 and hz not in VIRTUAL_REFRESH_RATES: return false
+	var index := _virtual_index(screen)
+	if virtual_refresh(index) == hz: return true
+	var size := virtual_sizes[index] if _virtual_sizes_host == main.get("current_host_id") and index < virtual_sizes.size() else Vector2i.ZERO
+	_store_virtual_mode(index, size, hz, false)
+	main.settings_controller._monitor_relaunch_required = true
 	if main.is_streaming: main.settings_controller._schedule_stream_restart()
 	changed.emit()
 	return true
@@ -1031,10 +1090,10 @@ func _monitor_addition_proposal(virtual: bool, size: Vector2i, id: StringName = 
 				break
 	var count: int = main.settings.host.virtual_display_count + (1 if virtual else 0)
 	var modes := virtual_modes_query(count)
-	if virtual and size != Vector2i.ZERO:
+	if virtual and _virtual_mode_text(size, next_virtual_refresh) != "0x0":
 		var values := modes.split(",") if not modes.is_empty() else PackedStringArray()
 		while values.size() < count: values.append("0x0")
-		values[count-1] = "%dx%d" % [size.x,size.y]
+		values[count-1] = _virtual_mode_text(size, next_virtual_refresh)
 		modes = ",".join(values)
 	return {"layout": target, "count": count, "modes": modes}
 
@@ -1325,6 +1384,7 @@ func begin_screen_placement(request: Dictionary) -> void:
 
 func cancel_screen_placement() -> void:
 	placement = {}
+	next_virtual_refresh = 0
 	changed.emit()
 
 ## The new screen's pixel aspect.

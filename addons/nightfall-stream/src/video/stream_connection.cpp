@@ -2389,12 +2389,12 @@ String StreamConnection::get_error_string(int error_code) {
     }
 }
 
-bool StreamConnection::configure_display_pacing(bool enabled, int queue_capacity, bool xr_clock) {
+bool StreamConnection::configure_display_pacing(bool enabled, int queue_capacity, bool xr_clock, bool two_phase) {
 #ifdef __ANDROID__
     auto codec=_get_native_codec();
     if (uploader_.is_valid()) uploader_->set_xr_pacing_tick({});
     if (enabled && xr_clock && uploader_.is_null()) return false;
-    const bool ready=codec ? codec->configure_display_pacing(enabled,queue_capacity,xr_clock) : !enabled;
+    const bool ready=codec ? codec->configure_display_pacing(enabled,queue_capacity,xr_clock,two_phase) : !enabled;
     if (ready && enabled && xr_clock) {
         std::weak_ptr<AndroidMediaCodec> weak=codec;
         uploader_->set_xr_pacing_tick([weak]() { if(auto live=weak.lock()) live->tick_xr_pacing(); });
@@ -2448,7 +2448,7 @@ void StreamConnection::tick_presentation_gate(int64_t target,int64_t period) {
 }
 
 void StreamConnection::_bind_methods() {
-    ClassDB::bind_method(D_METHOD("configure_display_pacing", "enabled", "queue_capacity", "xr_clock"), &StreamConnection::configure_display_pacing, DEFVAL(2), DEFVAL(false));
+    ClassDB::bind_method(D_METHOD("configure_display_pacing", "enabled", "queue_capacity", "xr_clock", "two_phase"), &StreamConnection::configure_display_pacing, DEFVAL(2), DEFVAL(false), DEFVAL(false));
     ClassDB::bind_method(D_METHOD("get_display_pacing_capacity"), &StreamConnection::get_display_pacing_capacity);
     ClassDB::bind_method(D_METHOD("get_display_pacing_clock"), &StreamConnection::get_display_pacing_clock);
     ClassDB::bind_method(D_METHOD("is_display_pacing_active"), &StreamConnection::is_display_pacing_active);

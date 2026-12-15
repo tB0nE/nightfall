@@ -350,9 +350,9 @@ func get_auto_selection() -> Dictionary:
 		return QUEST2_AUTO_TABLE[quest2_cls][main.settings.passthrough_enabled]
 	return AUTO_TABLE[cls][main.settings.passthrough_enabled]
 
-func toggle_balanced_pacing() -> void:
-	main.settings.balanced_pacing = not main.settings.balanced_pacing
-	_save_setting(main._ui_pacing_btn, "On" if main.settings.balanced_pacing else "Off")
+func cycle_frame_pacing() -> void:
+	main.settings.frame_pacing = (main.settings.frame_pacing + 1) % AppSettings.PACING_LABELS.size()
+	_save_setting(main._ui_pacing_btn, AppSettings.PACING_LABELS[main.settings.frame_pacing])
 
 func _save_setting(btn: Button, label: String):
 	if btn:
@@ -2711,6 +2711,7 @@ func _build_staged_layout(preserve_current: bool = false) -> ScreenLayout:
 	new_layout.desktop_bounds = main.layout.desktop_bounds
 	new_layout.any_selection = main.layout.any_selection
 	new_layout.virtual_modes_supported = main.layout.virtual_modes_supported
+	new_layout.virtual_refresh_supported = main.layout.virtual_refresh_supported
 	new_layout.packing_budget_version = main.layout.packing_budget_version
 	new_layout.packing_profiled = main.layout.packing_profiled
 

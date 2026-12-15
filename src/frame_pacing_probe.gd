@@ -13,6 +13,7 @@ var buffered := false
 var late_latch := false
 var xr_owned_latch := false
 var display_paced := false
+var two_phase_latch := false
 var warming := false
 var warmup_us := 0
 
@@ -20,11 +21,13 @@ func _init(owner: Node) -> void:
 	main = owner
 	set_process(false)
 
-func begin(seconds: float, use_buffer: bool = false, use_late_latch: bool = false, use_xr_owned_latch: bool = false, use_display_pacing: bool = false, warmup_seconds: float = 0.0, queue_capacity: int = 2, xr_release_clock: bool = false) -> Dictionary:
+func begin(seconds: float, use_buffer: bool = false, use_late_latch: bool = false, use_xr_owned_latch: bool = false, use_display_pacing: bool = false, warmup_seconds: float = 0.0, queue_capacity: int = 2, xr_release_clock: bool = false, two_phase: bool = false) -> Dictionary:
 	if running:
 		return {"ok": false, "error": "A pacing capture is already running"}
 	if queue_capacity not in [1, 2]:
 		return {"ok": false, "error": "Display queue capacity must be one or two"}
+	if two_phase and not xr_release_clock:
+		return {"ok": false, "error": "The two-phase latch requires the XR release clock"}
 	if xr_release_clock and (not use_display_pacing or not use_xr_owned_latch):
 		return {"ok": false, "error": "XR release clock requires paced, XR-owned video"}
 	if not main.is_streaming:
@@ -58,11 +61,12 @@ func begin(seconds: float, use_buffer: bool = false, use_late_latch: bool = fals
 		if not main.native_xr_renderer.has_method("continuous_video_redraw") or not main.native_xr_renderer.continuous_video_redraw():
 			main.stream_backend.set_xr_owned_latch(false)
 			return {"ok": false, "error": "XR-owned latch requires continuous native XR copies"}
-	if use_display_pacing and (not main.stream_backend.has_method("configure_display_pacing") or not main.stream_backend.configure_display_pacing(true, queue_capacity, xr_release_clock)):
+	if use_display_pacing and (not main.stream_backend.has_method("configure_display_pacing") or not main.stream_backend.configure_display_pacing(true, queue_capacity, xr_release_clock, two_phase)):
 		main.stream_backend.set_xr_owned_latch(false)
 		return {"ok": false, "error": "Android display pacing unavailable"}
 	if main.get("native_xr_renderer") and main.native_xr_renderer.get("pacing_policy") != null:
 		main.native_xr_renderer.pacing_policy.diagnostic_active = true
+	two_phase_latch = two_phase and use_display_pacing
 	if use_display_pacing and (main.stream_backend.get_display_pacing_capacity() != queue_capacity or main.stream_backend.get_display_pacing_clock() != int(xr_release_clock)):
 		main.stream_backend.configure_display_pacing(false)
 		main.stream_backend.set_xr_owned_latch(false)
@@ -85,6 +89,7 @@ func begin(seconds: float, use_buffer: bool = false, use_late_latch: bool = fals
 		"xr_late_latch": late_latch,
 		"xr_owned_latch": xr_owned_latch,
 		"display_paced": display_paced,
+		"two_phase": two_phase_latch,
 		"display_release_clock": main.stream_backend.get_display_pacing_clock() if display_paced else -1,
 		"display_queue_capacity": main.stream_backend.get_display_pacing_capacity() if display_paced else 0,
 		"warmup_seconds": clampf(warmup_seconds, 0.0, 15.0),

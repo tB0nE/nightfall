@@ -14,6 +14,8 @@ var _choices: VBoxContainer
 var _virtual_box: VBoxContainer
 var _size_button: Button
 var _rate_button: Button
+var _monitor_rate_row: HBoxContainer
+var _monitor_rate_button: Button
 var _last_label: Label
 var _group := ButtonGroup.new()
 
@@ -94,6 +96,12 @@ func build(parent: Node) -> void:
 	_rate_button.name = "StartVirtualRate"
 	_rate_button.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_label(_virtual_box, "The refresh rate is the stream's frame rate.", 20, 0.5)
+	# Windows PCs can run the virtual monitor faster than the stream.
+	_monitor_rate_row = _row(_virtual_box)
+	_label(_monitor_rate_row, "Monitor refresh", 24).custom_minimum_size = Vector2(240, 0)
+	_monitor_rate_button = _button(_monitor_rate_row, "", _next_monitor_rate)
+	_monitor_rate_button.name = "StartVirtualMonitorRate"
+	_monitor_rate_button.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_spacer(screen, 16)
 	_label(screen, "Virtual monitors need Nightfall Meteor on this PC.", 22, 0.6)
 	_last_label = _label(screen, "", 22, 0.6)
@@ -126,6 +134,8 @@ func refresh() -> void:
 	var size: Vector2i = host.start_virtual_size
 	_size_button.text = TranslationServer.translate("Same as the PC's monitor") if size == Vector2i.ZERO else "%d × %d" % [size.x, size.y]
 	_rate_button.text = "%d Hz" % host.stream_fps
+	_monitor_rate_row.visible = host.virtual_refresh_supported
+	_monitor_rate_button.text = monitor_rate_text(host.start_virtual_refresh)
 	_last_label.text = last_stream_text(host.last_primary, host.known_monitors)
 
 ## The chosen option is outlined, as the selected PC is on Select Server.
@@ -159,6 +169,20 @@ func _next_size() -> void:
 
 func _next_rate() -> void:
 	welcome.main.settings_controller.cycle_fps()
+	_save()
+
+static func monitor_rate_text(hz: int) -> String:
+	return TranslationServer.translate("Default") if hz <= 0 else "%d Hz" % hz
+
+## Default, then each rate ScreenSources offers.
+static func next_monitor_rate(hz: int) -> int:
+	var rates: Array[int] = [0]
+	rates.append_array(ScreenSources.VIRTUAL_REFRESH_RATES)
+	return rates[(rates.find(hz) + 1) % rates.size()]
+
+func _next_monitor_rate() -> void:
+	var host = welcome.main.settings.host
+	host.start_virtual_refresh = next_monitor_rate(host.start_virtual_refresh)
 	_save()
 
 func _save() -> void:

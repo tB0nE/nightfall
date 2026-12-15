@@ -46,6 +46,7 @@ class Owner extends Node3D:
 func _init():
  _test_close_dispatch()
  _test_close_dispatch(true)
+ _test_virtual_refresh()
  var owner := Owner.new()
  owner.settings_controller.owner = owner
  owner.settings.host.is_polaris_host = true
@@ -149,12 +150,14 @@ func _test_close_dispatch(keep_browser := false):
   assert(owner.screens[1].content_tabs.add(browser_tab))
   owner.screens[1].content_tabs.select(&"monitor:v1")
  sources.virtual_sizes = [Vector2i(1280,720),Vector2i(2560,1440)]
+ sources.virtual_refreshes = [240,1000]
  var retained_tab := owner.screens[2].content_tabs.selected()
  retained_tab.crop_mode = 2
  assert(sources.close_monitor_screen(owner.screens[1]))
  assert(owner.settings_controller.requests[-1] == [1,1,true])
  assert(owner.settings_controller._monitor_selection_override == [&"m0"])
  assert(sources.virtual_sizes == [Vector2i(2560,1440)])
+ assert(sources.virtual_refreshes == [1000], "A refresh follows its monitor when an earlier one closes")
  assert(owner.screens[2].monitor_id == &"v1")
  assert(owner.screens[2].content_tabs.selected() == retained_tab and retained_tab.crop_mode == 2)
  assert(retained_tab.locator.monitor_id == "v1")
@@ -164,4 +167,35 @@ func _test_close_dispatch(keep_browser := false):
   assert(String(owner.screens[1].monitor_id).begins_with("browser-screen:"))
  assert(not sources.close_monitor_screen(owner.screens[2]), "Do not race a pending monitor change")
  for screen in owner.screens: screen.free()
+ owner.free()
+
+func _test_virtual_refresh():
+ var owner := Owner.new()
+ owner.settings_controller.owner = owner
+ var sources := ScreenSources.new(owner,"Android")
+ sources.set_start_virtual_size(Vector2i.ZERO, 240)
+ assert(sources.virtual_modes_query(1) == "", "A host that can't take a refresh never sees one")
+ owner.layout.virtual_modes_supported = true
+ owner.layout.virtual_refresh_supported = true
+ assert(sources.virtual_modes_query(1) == "0x0@240")
+ sources._store_virtual_mode(1, Vector2i(1920,1080), 0, true)
+ assert(sources.virtual_modes_query(2) == "0x0@240,1920x1080")
+ sources._store_virtual_mode(1, Vector2i(1920,1080), 333, false)
+ assert(sources.virtual_refresh(1) == 0, "Only the offered rates")
+ owner.settings.host.virtual_display_count = 2
+ sources.next_virtual_refresh = 360
+ assert(sources._monitor_addition_proposal(true, Vector2i.ZERO).modes == "0x0@240,1920x1080,0x0@360")
+ assert(sources._take_next_refresh() == 360 and sources.next_virtual_refresh == 0, "The picked refresh is used once")
+ sources._store_virtual_mode(0, Vector2i(2560,1440), sources.virtual_refresh(0), false)
+ assert(sources.virtual_modes_query(2) == "2560x1440@240,1920x1080", "A size change keeps the refresh")
+ owner.layout.virtual_refresh_supported = false
+ assert(not sources.virtual_refresh_supported())
+ assert(sources.virtual_modes_query(2) == "2560x1440,1920x1080")
+ owner.settings.host.virtual_refresh_supported = true
+ assert(sources.virtual_refresh_supported(), "Before a plan arrives, the PC's last one decides")
+ sources.set_start_virtual_size(Vector2i(2560,1440))
+ assert(sources.virtual_refreshes == [0])
+ var page = preload("res://src/connection_settings_page.gd")
+ assert(page.next_monitor_rate(0) == 240 and page.next_monitor_rate(480) == 1000 and page.next_monitor_rate(1000) == 0)
+ assert(page.monitor_rate_text(360) == "360 Hz")
  owner.free()

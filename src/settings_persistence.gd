@@ -10,7 +10,7 @@ const PICTURE_SCALE_VALUES: Array = [50, 75, 100, 125, 150]
 const AUDIO_BOOST_VALUES: Array = [0, 3, 6, 9, 12, 15, 18, 21, 24]
 
 static func write_app(config: ConfigFile, settings: AppSettings) -> void:
-	config.set_value("stream", "balanced_pacing", settings.balanced_pacing)
+	config.set_value("stream", "frame_pacing", settings.frame_pacing)
 	config.set_value("screen", "crop_mode", settings.screen_crop_mode)
 	config.set_value("screen", "key_mode", settings.screen_key_mode)
 	config.set_value("screen", "host_background", settings.screen_host_background)
@@ -66,7 +66,9 @@ static func read_app(
 		settings: AppSettings,
 		passthrough_supported: bool,
 		sharpen_choices: Array) -> Dictionary:
-	settings.balanced_pacing = config.get_value("stream", "balanced_pacing", false)
+	# Saved before 0.9.3 as balanced_pacing, on or off.
+	settings.frame_pacing = int(config.get_value("stream", "frame_pacing",
+		AppSettings.PACING_BALANCED if config.get_value("stream", "balanced_pacing", false) else AppSettings.PACING_OFF))
 	settings.screen_crop_mode = clampi(int(config.get_value("screen", "crop_mode", AppSettings.DEFAULT_SCREEN_CROP_MODE)), 0, ScreenImageOptions.CROP_LABELS.size() - 1)
 	settings.screen_host_background = bool(config.get_value("screen", "host_background", false))
 	settings.screen_key_mode = clampi(int(config.get_value("screen", "key_mode", 0)), 0, 3)
@@ -224,6 +226,8 @@ static func write_host(config: ConfigFile, section: String, host: HostSettings) 
 	config.set_value(section, "virtual_only", host.virtual_only)
 	config.set_value(section, "start_screen", host.start_screen)
 	config.set_value(section, "start_virtual_size", [host.start_virtual_size.x, host.start_virtual_size.y])
+	config.set_value(section, "start_virtual_refresh", host.start_virtual_refresh)
+	config.set_value(section, "virtual_refresh_supported", host.virtual_refresh_supported)
 	config.set_value(section, "known_monitors", host.known_monitors)
 	config.set_value(section, "last_primary", host.last_primary)
 	config.set_value(section, "codec_bitrates", host.codec_bitrates)
@@ -299,6 +303,8 @@ static func read_host(
 			host.start_screen = str(config.get_value(section, "start_screen", ""))
 			var start_size = config.get_value(section, "start_virtual_size", [0, 0])
 			host.start_virtual_size = Vector2i(int(start_size[0]), int(start_size[1])) if start_size is Array and start_size.size() == 2 else Vector2i.ZERO
+			host.start_virtual_refresh = int(config.get_value(section, "start_virtual_refresh", 0))
+			host.virtual_refresh_supported = bool(config.get_value(section, "virtual_refresh_supported", false))
 			var known = config.get_value(section, "known_monitors", [])
 			host.known_monitors = known if known is Array else []
 			var last = config.get_value(section, "last_primary", {})

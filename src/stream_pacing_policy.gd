@@ -3,6 +3,11 @@ extends RefCounted
 var active := false
 var owned_latch := false
 var xr_clock := false
+## Low Latency pacing, the two-phase latch (Nightfall discussion #127):
+## outputs go straight through unless they arrive near the XR poll. It needs
+## the XR clock. Set from settings.frame_pacing on each update.
+var two_phase := false
+var latched := false
 var diagnostic_active := false
 var failed := false
 
@@ -33,7 +38,9 @@ func _fail() -> void:
 func update(manager) -> void:
 	if diagnostic_active: return
 	var main = manager.main
-	var wanted: bool = main.settings.get("balanced_pacing") == true and main.is_streaming
+	var mode: int = int(main.settings.get("frame_pacing")) if main.settings.get("frame_pacing") != null else AppSettings.PACING_OFF
+	var wanted: bool = mode != AppSettings.PACING_OFF and main.is_streaming
+	two_phase = mode == AppSettings.PACING_LOW_LATENCY
 	var eligible: bool = platform_available() and wanted and manager.active and not manager.presentation_suspended \
 		and not main.browser_content_active() and not main.settings.host.ai_3d_depth_sync \
 		and manager.diagnostic_redraw_override != 0
@@ -49,8 +56,8 @@ func update(manager) -> void:
 	# AI capture and HDR can move the Surface-ready callback across the XR
 	# latch deadline. Release after the current poll for the next XR frame.
 	# Keep the established flat-SDR clock and the same bounded queue size.
-	var want_xr_clock: bool = main.settings.host.ai_3d_speed > 0 or main.stream_backend.get_color_transfer_type() != 0
-	if active and (owned_latch != want_owned or xr_clock != want_xr_clock):
+	var want_xr_clock: bool = two_phase or main.settings.host.ai_3d_speed > 0 or main.stream_backend.get_color_transfer_type() != 0
+	if active and (owned_latch != want_owned or xr_clock != want_xr_clock or latched != two_phase):
 		stop(manager)
 	if failed:
 		if now_msec() < _retry_at: return
@@ -65,7 +72,7 @@ func update(manager) -> void:
 		if not backend.native_frame_latch_callback().is_valid(): return
 		if not backend.set_xr_owned_latch(true): return
 		manager.renderer.set_frame_latch_callback(backend.native_frame_latch_callback())
-	if not backend.configure_display_pacing(true, 2, want_xr_clock):
+	if not backend.configure_display_pacing(true, 2, want_xr_clock, two_phase):
 		if want_owned:
 			backend.set_xr_owned_latch(false)
 			manager.renderer.set_frame_latch_callback(Callable())
@@ -73,6 +80,7 @@ func update(manager) -> void:
 		return
 	owned_latch = want_owned
 	xr_clock = want_xr_clock
+	latched = two_phase
 	active = true
 	_started_at = now_msec()
 
@@ -85,3 +93,4 @@ func stop(manager) -> void:
 	active = false
 	owned_latch = false
 	xr_clock = false
+	latched = false

@@ -48,8 +48,21 @@ const DEFAULT_MICROPHONE_ENABLED := false
 # Empty means "follow the OS language" (see Localization.resolve_language()).
 const DEFAULT_LANGUAGE := ""
 
-## Balanced smooths native video, including AI/HDR, with added presentation delay.
-var balanced_pacing := false
+## Frame pacing on the headset (Android). Off: frames show as they're decoded.
+## Low Latency: the two-phase latch (Nightfall discussion #127) evens out
+## judder from frames landing near the headset's refresh, adding about 3 ms.
+## Balanced: every frame waits for the next refresh, about a frame of delay.
+const PACING_OFF := 0
+const PACING_LOW_LATENCY := 1
+const PACING_BALANCED := 2
+const PACING_LABELS := ["Off", "Low Latency", "Balanced"]
+var frame_pacing := PACING_OFF:
+	set(value):
+		frame_pacing = clampi(value, PACING_OFF, PACING_BALANCED)
+## Before 0.9.3 pacing was on or off; on meant Balanced. Kept for scripts.
+var balanced_pacing: bool:
+	get: return frame_pacing == PACING_BALANCED
+	set(value): frame_pacing = PACING_BALANCED if value else PACING_OFF
 
 var h264_high_bitrate := false
 var extended_bitrate_limits := false:

@@ -245,8 +245,8 @@ func get_display_pacing_capacity() -> int:
 func get_display_pacing_clock() -> int:
 	return _v2.get_display_pacing_clock() if _v2 and _v2.has_method("get_display_pacing_clock") else -1
 
-func configure_display_pacing(enabled: bool, queue_capacity: int = 2, xr_clock: bool = false) -> bool:
-	return _v2.configure_display_pacing(enabled, queue_capacity, xr_clock) if _v2 and _v2.has_method("configure_display_pacing") else not enabled
+func configure_display_pacing(enabled: bool, queue_capacity: int = 2, xr_clock: bool = false, two_phase: bool = false) -> bool:
+	return _v2.configure_display_pacing(enabled, queue_capacity, xr_clock, two_phase) if _v2 and _v2.has_method("configure_display_pacing") else not enabled
 
 func is_display_pacing_active() -> bool:
 	return _v2.is_display_pacing_active() if _v2 and _v2.has_method("is_display_pacing_active") else false

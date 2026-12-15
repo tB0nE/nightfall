@@ -115,7 +115,20 @@ func _test_app_persistence_round_trip() -> void:
 
 	var loaded := AppSettings.new()
 	SettingsPersistence.read_app(config, loaded, true, [0, 6, 7])
-	assert(loaded.balanced_pacing)
+	assert(loaded.balanced_pacing and loaded.frame_pacing == AppSettings.PACING_BALANCED)
+	# Low Latency is saved as such.
+	source.frame_pacing = AppSettings.PACING_LOW_LATENCY
+	var config_latch := ConfigFile.new()
+	SettingsPersistence.write_app(config_latch, source)
+	var loaded_latch := AppSettings.new()
+	SettingsPersistence.read_app(config_latch, loaded_latch, true, [0, 6, 7])
+	assert(loaded_latch.frame_pacing == AppSettings.PACING_LOW_LATENCY)
+	# Saved before 0.9.3 as balanced_pacing = true: Balanced.
+	var old := ConfigFile.new()
+	old.set_value("stream", "balanced_pacing", true)
+	var loaded_old := AppSettings.new()
+	SettingsPersistence.read_app(old, loaded_old, true, [0, 6, 7])
+	assert(loaded_old.frame_pacing == AppSettings.PACING_BALANCED)
 	assert(loaded.android_audio_output == 1)
 	assert(loaded.browser_resolution == 1)
 	assert(not loaded.bezel_enabled)
