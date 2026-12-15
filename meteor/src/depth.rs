@@ -44,8 +44,11 @@ use crate::onnx::{Backend, DepthModel};
 use crate::postprocess::{DEPTH_TAU_SECONDS, PostProcessor};
 use crate::stream_info::Codec;
 use crate::vda::{self, VdaModel};
+use crate::vda_tiles::{self, VdaTiles};
 use crate::vda_vulkan;
-pub fn is_vda(name:&str)->bool {name==vda::ID || vda_vulkan::is_model(name)}
+pub fn is_vda(name:&str)->bool {is_native_vda(name) || vda_vulkan::is_model(name)}
+/// VDA on CUDA/TensorRT: the standard model or its 2× detail pair.
+fn is_native_vda(name:&str)->bool {name==vda::ID || name==vda::TILES_ID}
 use crate::video_tap::Frame;
 
 /// A loaded depth model.
@@ -55,6 +58,8 @@ enum Engine {
     /// Single-frame, on ncnn (Vulkan).
     Ncnn(Box<NcnnModel>),
     Vda(Box<VdaModel>),
+    /// VDA's 2× detail pair (vda_tiles.rs).
+    VdaTiles(Box<VdaTiles>),
     VdaVulkan(Box<vda_vulkan::Model>),
 }
 
@@ -63,7 +68,7 @@ impl Engine {
         match self {
             Engine::Plain(m) => m.backend == Backend::Cpu,
             Engine::Ncnn(m) => m.cpu,
-            Engine::Vda(_) | Engine::VdaVulkan(_) => false,
+            Engine::Vda(_) | Engine::VdaTiles(_) | Engine::VdaVulkan(_) => false,
         }
     }
     fn load(models_dir: &Path, name: &str, backend: Backend, cache: &Path, gpu: Option<&str>) -> Result<Engine, String> {
@@ -76,6 +81,11 @@ impl Engine {
                 return Err("VDA requires GPU inference; select an EdgePad model for CPU".into());
             }
             VdaModel::load(models_dir, backend, cache).map(|m| Engine::Vda(Box::new(m)))
+        } else if name == vda::TILES_ID {
+            if backend == Backend::Cpu {
+                return Err("VDA requires GPU inference; select an EdgePad model for CPU".into());
+            }
+            VdaTiles::load(models_dir, backend, cache).map(|m| Engine::VdaTiles(Box::new(m)))
         } else if is_ncnn(name) {
             NcnnModel::load_on_gpu(&models_dir.join(name), backend == Backend::Cpu, gpu).map(|m| Engine::Ncnn(Box::new(m)))
         } else {
@@ -89,6 +99,7 @@ impl Engine {
             Engine::Plain(m) => format!("{}.onnx", m.name),
             Engine::Ncnn(m) => format!("{}{}", m.name, ncnn::PARAM_SUFFIX),
             Engine::Vda(m) => m.name.clone(),
+            Engine::VdaTiles(_) => vda::TILES_ID.to_string(),
             Engine::VdaVulkan(m) => m.id.clone(),
         }
     }
@@ -99,6 +110,7 @@ impl Engine {
             Engine::Plain(m) => (m.width, m.height),
             Engine::Ncnn(m) => (m.width, m.height),
             Engine::Vda(_) => (vda::WIDTH, vda::HEIGHT),
+            Engine::VdaTiles(_) => vda_tiles::SIZE,
             Engine::VdaVulkan(m) => (m.width,m.height),
         }
     }
@@ -108,7 +120,7 @@ impl Engine {
         match self {
             Engine::Plain(m) => (m.width, m.height),
             Engine::Ncnn(m) => (m.width, m.height),
-            Engine::Vda(_) | Engine::VdaVulkan(_) => vda::DECODE_SIZE,
+            Engine::Vda(_) | Engine::VdaTiles(_) | Engine::VdaVulkan(_) => vda::DECODE_SIZE,
         }
     }
 
@@ -119,6 +131,7 @@ impl Engine {
             Engine::Ncnn(m) => format!("{} ({w}x{h}, {})", m.name,
                 if m.cpu { format!("CPU fp32, {} threads", crate::onnx::cpu_threads()) } else { format!("Vulkan fp16, {}",m.gpu_name.as_deref().unwrap_or("unknown GPU")) }),
             Engine::Vda(m) => format!("{} ({w}x{h}, {})", vda::LABEL, m.description),
+            Engine::VdaTiles(m) => format!("{} ({w}x{h}, {})", model_label(vda::TILES_ID), m.description()),
             Engine::VdaVulkan(m) => format!("{} (Vulkan, {})",model_label(&m.id),m.gpu_name),
         }
     }
@@ -138,6 +151,7 @@ fn stem(name: &str) -> &str {
 pub fn model_label(name: &str) -> String {
     match stem(name) {
         vda::ID => "VDA 518×294 (TensorRT)".into(),
+        vda::TILES_ID => "VDA 2× detail (TensorRT)".into(),
         vda_vulkan::FULL => "VDA 518×294 (Vulkan)".into(),
         vda_vulkan::FAST => "VDA Performance 392×224 (Vulkan)".into(),
         vda_vulkan::MIGRAPHX => "VDA 518×294 (MIGraphX)".into(),
@@ -404,7 +418,7 @@ impl Depth {
         let wanted = depth.state.lock().ok().and_then(|s| s.model.clone());
         // A model saved in the other format still counts.
         let chosen = wanted
-            .and_then(|w| models.iter().find(|m| **m == w || (w != vda::ID && stem(m) == stem(&w))).cloned())
+            .and_then(|w| models.iter().find(|m| **m == w || (!is_native_vda(&w) && stem(m) == stem(&w))).cloned())
             .or_else(|| preferred_model(&models));
         let Some(chosen) = chosen else {
             let msg = if onnx_ok || ncnn_ok {
@@ -619,7 +633,7 @@ impl Depth {
             if vda_vulkan::present(&self.models_dir,name) {return self.models_dir.clone();}
             if let Some(dir)=&self.bundled_dir {if vda_vulkan::present(dir,name) {return dir.clone();}}
         }
-        if name == vda::ID {
+        if is_native_vda(name) {
             return self.vda_dir().unwrap_or_else(|| self.models_dir.clone());
         }
         self.model_files().remove(name).unwrap_or_else(|| self.models_dir.clone())
@@ -663,6 +677,8 @@ impl Depth {
             .collect();
         if self.vda_dir().is_some() && (self.onnx_ok || crate::tensorrt::installed()) {
             models.push(vda::ID.to_string());
+            // Offered with VDA; its two small graphs download on first use.
+            models.push(vda::TILES_ID.to_string());
         }
         let installed=|id:&str|vda_vulkan::present(&self.models_dir,id) || self.bundled_dir.as_ref().is_some_and(|d|vda_vulkan::present(d,id));
         if self.ncnn_ok && vda_vulkan::available() {
@@ -676,6 +692,12 @@ impl Depth {
             models.push(vda_vulkan::MIGRAPHX.into());
         }
         models.sort();
+        // 2× detail sits right after the VDA it builds on.
+        if let Some(tiles) = models.iter().position(|m| m == vda::TILES_ID) {
+            let tiles = models.remove(tiles);
+            let at = models.iter().position(|m| m == vda::ID).map_or(models.len(), |i| i + 1);
+            models.insert(at, tiles);
+        }
         models
     }
 
@@ -756,8 +778,8 @@ impl Depth {
     /// Deletes what the VDA download installed, after switching away from
     /// VDA if it's in use.
     pub fn remove_vda_download(&self) {
-        if self.model().as_deref() == Some(vda::ID) {
-            let models: Vec<String> = self.list_models().into_iter().filter(|m| m != vda::ID).collect();
+        if self.model().is_some_and(|m| is_native_vda(&m)) {
+            let models: Vec<String> = self.list_models().into_iter().filter(|m| !is_native_vda(m)).collect();
             if let Some(other) = preferred_model(&models) {
                 self.select_model(&other);
             }
@@ -865,19 +887,31 @@ impl Depth {
                 // Without CUDA, VDA has nothing to run on while its engines
                 // build (minutes the first time), so a single-frame model
                 // serves until it's ready, unless one already does.
-                let interim = (name == vda::ID && !cuda_present && model.is_none())
-                    .then(|| preferred_model(&self.list_models().into_iter().filter(|m| m != vda::ID).collect::<Vec<_>>()))
+                let interim = (is_native_vda(&name) && !cuda_present && model.is_none())
+                    .then(|| preferred_model(&self.list_models().into_iter().filter(|m| !is_native_vda(m)).collect::<Vec<_>>()))
                     .flatten()
                     .map(|m| (self.model_dir(&m), m));
                 // ncnn models load once, in about a second. ONNX models load
                 // on CUDA first, so depth starts within a second; then on
                 // TensorRT, whose first engine build for a model takes about
                 // 90 s. Without the CUDA provider, TensorRT only.
+                let tiles = (name == vda::TILES_ID).then(|| crate::download::tile_plan(&models_dir)).filter(|p| !p.is_empty());
+                if let Some(plan) = &tiles {
+                    self.set_status(format!("downloading {} ({} MB)", model_label(&name), plan.bytes().div_ceil(1_000_000)));
+                }
                 let _ = std::thread::Builder::new().name("depth-load".into()).spawn(move || {
                     let cache = crate::config::cache_dir().join("tensorrt");
                     let send = |optional, interim, result| {
                         let _ = tx.send(Loaded { generation, name: name.clone(), optional, interim, result });
                     };
+                    // Installs from before 2× detail lack its two graphs.
+                    if let Some(plan) = tiles {
+                        log::info!("{}: downloading its graphs ({} MB)", model_label(&name), plan.bytes() / 1_000_000);
+                        if let Err(err) = crate::download::Download::default().run(&plan) {
+                            send(false, false, Err(format!("can't download its graphs: {err}")));
+                            return;
+                        }
+                    }
                     if cpu {
                         send(false, false, Engine::load(&models_dir, &name, Backend::Cpu, &cache, gpu.as_deref()));
                         return;
@@ -926,7 +960,7 @@ impl Depth {
                         let building = match (self.tensorrt_pending.load(Ordering::Relaxed), &loaded) {
                             _ if interim => "; loading Video Depth Anything (the first time builds its TensorRT engines, several minutes)",
                             (false, _) => "",
-                            (true, Engine::Vda(_)) => "; building the TensorRT engines (several minutes the first time)",
+                            (true, Engine::Vda(_) | Engine::VdaTiles(_)) => "; building the TensorRT engines (several minutes the first time)",
                             (true, Engine::Plain(_)) => "; building the TensorRT engine (about 90 s the first time)",
                             (true, Engine::Ncnn(_) | Engine::VdaVulkan(_)) => "",
                         };
@@ -997,6 +1031,7 @@ impl Depth {
                     g.reset();
                 }
                 if let Engine::Vda(m) = engine {m.reset("new stream");}
+                if let Engine::VdaTiles(m) = engine {m.reset("new stream");}
                 if let Engine::VdaVulkan(m) = engine {m.reset();}
                 last_stream = Some(stream);
             }
@@ -1015,7 +1050,7 @@ impl Depth {
             let device_output = match engine {
                 Engine::Vda(_) => true,
                 Engine::Plain(m) => m.backend != Backend::Cpu && matches!(frame.pixels, Pixels::Gpu(_)),
-                Engine::Ncnn(_) | Engine::VdaVulkan(_) => false,
+                Engine::Ncnn(_) | Engine::VdaTiles(_) | Engine::VdaVulkan(_) => false,
             };
             let on_device = !self.decode_settings().cpu_processing && self.gpu_post.load(Ordering::Relaxed)
                 && device_output
@@ -1117,6 +1152,15 @@ impl Depth {
                         output
                     })
                 }
+                // Any frame size: the tiles follow the frame.
+                Engine::VdaTiles(model) => {
+                    model.set_edge_softening(vda::SOFTENING[self.edge_softening()].1);
+                    match &frame.pixels {
+                        Pixels::Gpu(tensor) => model.infer_device(tensor.ptr, frame.size),
+                        Pixels::Rgb(rgb) => model.infer_rgb(rgb, frame.size),
+                    }
+                    .map(Output::Host)
+                }
             };
             drop(busy);
             let output = match result {
@@ -1124,9 +1168,14 @@ impl Depth {
                     failures = 0;
                     output
                 }
+                // Keep the last map; the next frame tries again.
+                Err(err) if err == vda_tiles::DISAGREEMENT => {
+                    log::debug!("Depth: {err}; keeping the last map");
+                    continue;
+                }
                 Err(err) => {
                     log::warn!("Depth inference failed: {err}");
-                    if matches!(engine, Engine::Vda(_) | Engine::VdaVulkan(_)) {
+                    if matches!(engine, Engine::Vda(_) | Engine::VdaTiles(_) | Engine::VdaVulkan(_)) {
                         failures += 1;
                         if failures >= 3 {
                             model = None;
@@ -1447,7 +1496,7 @@ impl DepthFeed {
     fn initialize(&mut self,codec:Codec,size:(usize,usize),settings:&video_decoder::Settings)->bool {
         let gpu_name=ncnn::resolved_gpu_name(self.depth.depth_gpu().as_deref()).unwrap_or_default();
         let gpu_lower=gpu_name.to_lowercase();
-        let prefer_portable=self.depth.model().as_deref()!=Some(vda::ID) &&
+        let prefer_portable=!self.depth.model().is_some_and(|m|is_native_vda(&m)) &&
             if cfg!(windows) { !gpu_name.is_empty() && !gpu_lower.contains("nvidia") }
             else { gpu_lower.contains("amd") || gpu_lower.contains("radeon") || gpu_lower.contains("intel") };
         for backend in settings.candidates(prefer_portable) {
@@ -1489,7 +1538,7 @@ impl DepthFeed {
         if !self.depth.enabled() {self.decoder=None;self.tags.clear();return;}
         let requested=self.depth.decode_settings();
         let affinity=if frame.idr && requested.backend==DecodeBackend::Auto {
-            if self.depth.model().as_deref()==Some(vda::ID) {Some("NVIDIA VDA".into())}
+            if self.depth.model().is_some_and(|m|is_native_vda(&m)) {Some("NVIDIA VDA".into())}
             else {ncnn::resolved_gpu_name(self.depth.depth_gpu().as_deref()).ok()}
         } else {self.inference_affinity.clone()};
         if self.epoch!=Some(frame.epoch) || (frame.idr && (self.settings.as_ref()!=Some(&requested) || affinity!=self.inference_affinity)) {

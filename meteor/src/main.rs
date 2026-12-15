@@ -66,6 +66,7 @@ mod tray_macos;
 #[path = "setup_window_macos.rs"]
 mod setup_window;
 mod vda;
+mod vda_tiles;
 mod vda_vulkan;
 mod vda_assets;
 mod vulkan_processing;

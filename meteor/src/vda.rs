@@ -56,6 +56,17 @@ const DATA_SHA256: &str = "f5cb22053bfeacfdc175a12ed12efcddecd5a20c827994c0a2556
 pub const FILES: [(&str, &str, u64); 3] =
     [(DATA_FILE, DATA_SHA256, 115_901_952), (STEP_FILE, STEP_SHA256, 10_354_815), (COLD_FILE, COLD_SHA256, 275_651)];
 
+/// "2× detail": the same checkpoint exported at 392x392, run on two
+/// overlapping square halves of the frame (vda_tiles.rs). Its graphs read
+/// their weights from DATA_FILE, so they need VDA's files beside them.
+pub const TILES_ID: &str = "vda_s_392x392_tiles";
+pub const TILE_STEP_FILE: &str = "vda_s_392x392_tiles_step.onnx";
+pub const TILE_COLD_FILE: &str = "vda_s_392x392_tiles_cold.onnx";
+const TILE_STEP_SHA256: &str = "ff4dc3a187073741a6f84bd979542d9383fed1345fd019318c23ce6bf3356c4f";
+const TILE_COLD_SHA256: &str = "361cc2dcc2037dea595780d70d0dc2531f88282196edbb561c2750ccb41d2bd7";
+pub const TILE_FILES: [(&str, &str, u64); 2] =
+    [(TILE_STEP_FILE, TILE_STEP_SHA256, 10_407_888), (TILE_COLD_FILE, TILE_COLD_SHA256, 269_332)];
+
 pub const WIDTH: usize = 518;
 pub const HEIGHT: usize = 294;
 /// The decoder reduces frames to 720p with the footprint average (close to
@@ -68,6 +79,11 @@ const HISTORY: usize = 31;
 /// (tokens, channels) of the eight states; each history is [tokens, 31, channels].
 const STATES: [(usize, usize); 8] =
     [(777, 192), (777, 192), (209, 384), (209, 384), (777, 64), (777, 64), (3108, 64), (3108, 64)];
+/// Fixed graph contract; square exports have different temporal cache shapes.
+#[derive(Clone, Copy)]
+pub(super) struct Shape { pub width: usize, pub height: usize, pub states: [(usize, usize); 8] }
+const STANDARD: Shape = Shape { width: WIDTH, height: HEIGHT, states: STATES };
+const SQUARE: Shape = Shape { width: 392, height: 392, states: [(784,192),(784,192),(196,384),(196,384),(784,64),(784,64),(3136,64),(3136,64)] };
 /// History slots in the state pool: the history holds at most 42 distinct
 /// states, plus the one being written.
 const SLOTS: usize = 44;
@@ -102,9 +118,17 @@ pub fn present(models_dir: &Path) -> bool {
     FILES.iter().all(|(file, _, _)| models_dir.join(file).is_file())
 }
 
-/// Whether a file in the models folder is one of VDA's.
+/// A column range that lies inside a frame `size` wide.
+fn check_columns((sw, _): (usize, usize), (x, width): (usize, usize)) -> Result<(), String> {
+    if width == 0 || x + width > sw {
+        return Err(format!("columns {x}..{} outside a frame {sw} wide", x + width));
+    }
+    Ok(())
+}
+
+/// Whether a file in the models folder is one of VDA's (either size).
 pub fn is_file(name: &str) -> bool {
-    FILES.iter().any(|(file, _, _)| *file == name)
+    FILES.iter().chain(&TILE_FILES).any(|(file, _, _)| *file == name)
 }
 
 /// The reference's history list (validate_tensorrt_sequence.py, following
@@ -222,6 +246,7 @@ struct Kernels {
 }
 
 pub struct VdaModel {
+    shape: Shape,
     step: Graph,
     cold: Graph,
     api: &'static Api,
@@ -263,17 +288,33 @@ impl VdaModel {
     /// first load builds both engines (several minutes), then they come
     /// from `cache_dir`.
     pub fn load(models_dir: &Path, backend: Backend, cache_dir: &Path) -> Result<VdaModel, String> {
+        Self::load_shape(models_dir, backend, cache_dir, false)
+    }
+    /// One of the 2× detail pair: the 392x392 graphs, from the folder that
+    /// holds VDA's weights.
+    pub fn load_square(models_dir: &Path, backend: Backend, cache_dir: &Path) -> Result<VdaModel, String> {
+        Self::load_shape(models_dir, backend, cache_dir, true)
+    }
+    #[cfg(test)]
+    pub fn output_size(&self) -> (usize, usize) { (self.shape.width, self.shape.height) }
+    fn load_shape(models_dir: &Path, backend: Backend, cache_dir: &Path, square: bool) -> Result<VdaModel, String> {
         let started = Instant::now();
-        let step_path = models_dir.join(STEP_FILE);
-        let cold_path = models_dir.join(COLD_FILE);
-        for (file, sha256, _) in FILES {
+        let shape = if square { SQUARE } else { STANDARD };
+        let (step_file, cold_file, step_hash, cold_hash) = if square {
+            (TILE_STEP_FILE, TILE_COLD_FILE, TILE_STEP_SHA256, TILE_COLD_SHA256)
+        } else {
+            (STEP_FILE, COLD_FILE, STEP_SHA256, COLD_SHA256)
+        };
+        let step_path = models_dir.join(step_file);
+        let cold_path = models_dir.join(cold_file);
+        for (file, sha256, _) in FILES.iter().chain(if square { &TILE_FILES[..] } else { &[] }) {
             verify(&models_dir.join(file), sha256)?;
         }
         let (api, ctx) = primary_context()?;
         let free_before = free_memory(api, ctx);
         let identity = crate::nvdec::gpu_identity(api, ctx);
-        let mut cold = open_graph(&cold_path, backend, false, COLD_OPT_LEVEL, cache_dir, COLD_SHA256, &identity, api, ctx)?;
-        let step = match open_graph(&step_path, backend, true, STEP_OPT_LEVEL, cache_dir, STEP_SHA256, &identity, api, ctx) {
+        let mut cold = open_graph(&cold_path, backend, false, COLD_OPT_LEVEL, cache_dir, cold_hash, &identity, api, ctx, shape)?;
+        let step = match open_graph(&step_path, backend, true, STEP_OPT_LEVEL, cache_dir, step_hash, &identity, api, ctx, shape) {
             Ok(step) => step,
             Err(err) => {
                 cold.release(api, ctx);
@@ -292,6 +333,7 @@ impl VdaModel {
             }
         };
         let mut model = VdaModel {
+            shape,
             step,
             cold,
             api,
@@ -309,22 +351,23 @@ impl VdaModel {
             last_frame: None,
             thumb: None,
             edge_softening: SOFTENING[DEFAULT_SOFTENING].1,
-            name: ID.to_string(),
+            name: if square { "vda_s_392x392".into() } else { ID.to_string() },
             description: precision,
             buffer_bytes: 0,
         };
         model.allocate()?;
         let cold_ms = model.warm_up()?;
+        let label = if square { "Video Depth Anything Small (392x392)" } else { LABEL };
         if let (Some(before), Some(after)) = (free_before, free_memory(api, ctx)) {
             let used = before.saturating_sub(after);
             log::info!(
-                "{LABEL}: {} MiB of GPU memory in use ({} MiB Meteor buffers, the rest engines and workspace)",
+                "{label}: {} MiB of GPU memory in use ({} MiB Meteor buffers, the rest engines and workspace)",
                 used >> 20,
                 model.buffer_bytes >> 20
             );
         }
         log::info!(
-            "Loaded {LABEL} ({}) in {:.1} s; warm cold start {cold_ms:.2} ms",
+            "Loaded {label} ({}) in {:.1} s; warm cold start {cold_ms:.2} ms",
             model.description,
             started.elapsed().as_secs_f64()
         );
@@ -341,11 +384,23 @@ impl VdaModel {
     /// Runs on a decoded frame in GPU memory: planar RGB floats in 0..1 at
     /// `size` (DECODE_SIZE, unless the stream is smaller).
     pub fn infer_device(&mut self, frame: CuDevicePtr, size: (usize, usize)) -> Result<StepReport, String> {
-        self.with_context(|m| m.run(frame, size))
+        self.infer_device_columns(frame, size, (0, size.0))
+    }
+
+    /// Like infer_device, on the columns `x..x + width` of the frame only.
+    pub fn infer_device_columns(&mut self, frame: CuDevicePtr, size: (usize, usize), columns: (usize, usize)) -> Result<StepReport, String> {
+        check_columns(size, columns)?;
+        self.with_context(|m| m.run(frame, size, columns))
     }
 
     /// Runs on a decoded RGB24 frame in system memory (`--cpu-frames`).
     pub fn infer_rgb(&mut self, rgb: &[u8], size: (usize, usize)) -> Result<StepReport, String> {
+        self.infer_rgb_columns(rgb, size, (0, size.0))
+    }
+
+    /// Like infer_rgb, on the columns `x..x + width` of the frame only.
+    pub fn infer_rgb_columns(&mut self, rgb: &[u8], size: (usize, usize), columns: (usize, usize)) -> Result<StepReport, String> {
+        check_columns(size, columns)?;
         let plane = size.0 * size.1;
         if rgb.len() != plane * 3 {
             return Err(format!("frame is {} bytes, expected {}", rgb.len(), plane * 3));
@@ -371,25 +426,25 @@ impl VdaModel {
             let (staging, _) = m.staging.expect("just allocated");
             // SAFETY: staging holds `bytes` bytes.
             check("cuMemcpyHtoD", unsafe { (m.api.cu_memcpy_htod)(staging, planar.as_ptr().cast(), bytes) })?;
-            m.run(staging, size)
+            m.run(staging, size, columns)
         })
     }
 
     /// Copies a depth map back (for CPU post-processing).
     pub fn download_depth(&self, depth: CuDevicePtr) -> Result<Vec<f32>, String> {
-        let mut out = vec![0f32; WIDTH * HEIGHT];
+        let mut out = vec![0f32; self.shape.width * self.shape.height];
         self.with_context_ref(|m| {
-            // SAFETY: the depth output holds WIDTH * HEIGHT floats.
+            // SAFETY: the depth output holds self.shape.width * self.shape.height floats.
             check("cuMemcpyDtoH", unsafe { (m.api.cu_memcpy_dtoh)(out.as_mut_ptr().cast(), depth, out.len() * 4) })
         })?;
         Ok(out)
     }
 
-    fn run(&mut self, frame: CuDevicePtr, (sw, sh): (usize, usize)) -> Result<StepReport, String> {
+    fn run(&mut self, frame: CuDevicePtr, (sw, sh): (usize, usize), columns: (usize, usize)) -> Result<StepReport, String> {
         let started = Instant::now();
         let now = Instant::now();
         self.launch_clear()?;
-        self.launch_resize(frame, sw, sh)?;
+        self.launch_resize(frame, sw, sh, columns)?;
         self.launch_thumb()?;
         let (_, thumb) = self.read_back(true)?;
 
@@ -461,7 +516,7 @@ impl VdaModel {
         let history = self.history.as_ref().expect("a history after the cold start");
         let selection = history.select();
         let slot = history.free_slot();
-        for (i, &(tokens, channels)) in STATES.iter().enumerate() {
+        for (i, &(tokens, channels)) in self.shape.states.iter().enumerate() {
             self.launch_pack(i, tokens, channels, selection)?;
         }
         sync(self.api)?;
@@ -484,11 +539,11 @@ impl VdaModel {
     /// Stores a graph's eight new states in `slot` and checks them and the
     /// depth for non-finite values.
     fn store_states(&self, outputs: &[CuDevicePtr], slot: usize) -> Result<(), String> {
-        for (i, &(tokens, channels)) in STATES.iter().enumerate() {
+        for (i, &(tokens, channels)) in self.shape.states.iter().enumerate() {
             let n = tokens * channels;
             self.launch_append(outputs[i + 1], n, self.pool[i] + (slot * n * 2) as u64)?;
         }
-        self.launch_check(outputs[0], WIDTH * HEIGHT)?;
+        self.launch_check(outputs[0], self.shape.width * self.shape.height)?;
         let (flag, _) = self.read_back(false)?;
         match flag {
             0 => Ok(()),
@@ -501,11 +556,14 @@ impl VdaModel {
     /// Cold start and three steps on a blank frame, so the first real frame
     /// doesn't pay for lazy initialisation. Returns the cold start's time.
     fn warm_up(&mut self) -> Result<f64, String> {
-        let blank = vec![0.5f32; 3 * WIDTH * HEIGHT];
+        let blank = vec![0.5f32; 3 * self.shape.width * self.shape.height];
         self.with_context(|m| {
             let mut cold_ms = 0.0;
             for i in 0..2 {
-                // SAFETY: image holds 3 * WIDTH * HEIGHT floats.
+                // Allocations may reuse another model's memory. Each inference
+                // owns a fresh non-finite flag, just as run() does for live frames.
+                m.launch_clear()?;
+                // SAFETY: image holds 3 * self.shape.width * self.shape.height floats.
                 check("cuMemcpyHtoD", unsafe {
                     (m.api.cu_memcpy_htod)(m.image, blank.as_ptr().cast(), blank.len() * 4)
                 })?;
@@ -513,6 +571,7 @@ impl VdaModel {
                 cold_ms = report.model.as_secs_f64() * 1000.0;
                 if i == 1 {
                     for _ in 0..3 {
+                        m.launch_clear()?;
                         m.step(Instant::now()).map_err(|e| format!("warm-up: {e}"))?;
                     }
                 }
@@ -524,9 +583,9 @@ impl VdaModel {
     }
 
     fn allocate(&mut self) -> Result<(), String> {
-        let mut sizes = vec![3 * WIDTH * HEIGHT * 4, THUMB_OFFSET + THUMB_VALUES * 4, WIDTH * HEIGHT * 4, WIDTH * HEIGHT * 4];
-        sizes.extend(STATES.iter().map(|(t, c)| t * HISTORY * c * 4));
-        sizes.extend(STATES.iter().map(|(t, c)| SLOTS * t * c * 2));
+        let mut sizes = vec![3 * self.shape.width * self.shape.height * 4, THUMB_OFFSET + THUMB_VALUES * 4, self.shape.width * self.shape.height * 4, self.shape.width * self.shape.height * 4];
+        sizes.extend(self.shape.states.iter().map(|(t, c)| t * HISTORY * c * 4));
+        sizes.extend(self.shape.states.iter().map(|(t, c)| SLOTS * t * c * 2));
         self.buffer_bytes = sizes.iter().sum();
         let mut ptrs = Vec::with_capacity(sizes.len());
         let result = self.with_context(|m| {
@@ -582,19 +641,22 @@ impl VdaModel {
         unsafe { launch(self.api, self.kernels.clear, (1, 1), (1, 1), &mut [(&mut flag as *mut u64).cast()]) }
     }
 
-    fn launch_resize(&self, frame: CuDevicePtr, sw: usize, sh: usize) -> Result<(), String> {
+    fn launch_resize(&self, frame: CuDevicePtr, sw: usize, sh: usize, (x, width): (usize, usize)) -> Result<(), String> {
         let (mut src, mut out) = (frame, self.image);
         let (mut sw, mut sh) = (sw as c_int, sh as c_int);
-        let (mut w, mut h) = (WIDTH as c_int, HEIGHT as c_int);
-        let mut args: [*mut c_void; 6] = [
+        let (mut x, mut cw) = (x as c_int, width as c_int);
+        let (mut w, mut h) = (self.shape.width as c_int, self.shape.height as c_int);
+        let mut args: [*mut c_void; 8] = [
             (&mut src as *mut u64).cast(),
             (&mut sw as *mut c_int).cast(),
             (&mut sh as *mut c_int).cast(),
+            (&mut x as *mut c_int).cast(),
+            (&mut cw as *mut c_int).cast(),
             (&mut w as *mut c_int).cast(),
             (&mut h as *mut c_int).cast(),
             (&mut out as *mut u64).cast(),
         ];
-        let grid = ((WIDTH as c_uint).div_ceil(16), (HEIGHT as c_uint).div_ceil(16));
+        let grid = ((self.shape.width as c_uint).div_ceil(16), (self.shape.height as c_uint).div_ceil(16));
         // SAFETY: the arguments match vda_resize_normalize; the frame holds
         // 3 * sw * sh floats.
         unsafe { launch(self.api, self.kernels.resize, grid, (16, 16), &mut args) }
@@ -602,7 +664,7 @@ impl VdaModel {
 
     fn launch_thumb(&self) -> Result<(), String> {
         let (mut image, mut thumb) = (self.image, self.readback + THUMB_OFFSET as u64);
-        let (mut w, mut h) = (WIDTH as c_int, HEIGHT as c_int);
+        let (mut w, mut h) = (self.shape.width as c_int, self.shape.height as c_int);
         let mut args: [*mut c_void; 4] = [
             (&mut image as *mut u64).cast(),
             (&mut w as *mut c_int).cast(),
@@ -655,7 +717,7 @@ impl VdaModel {
 
     fn launch_blur(&self, input: CuDevicePtr, output: CuDevicePtr, horizontal: bool) -> Result<(), String> {
         let (mut input, mut output) = (input, output);
-        let (mut w, mut h) = (WIDTH as c_int, HEIGHT as c_int);
+        let (mut w, mut h) = (self.shape.width as c_int, self.shape.height as c_int);
         let mut sigma = self.edge_softening;
         let mut horizontal = c_int::from(horizontal);
         let mut args: [*mut c_void; 6] = [
@@ -666,9 +728,9 @@ impl VdaModel {
             (&mut sigma as *mut f32).cast(),
             (&mut horizontal as *mut c_int).cast(),
         ];
-        let grid = ((WIDTH as c_uint).div_ceil(16), (HEIGHT as c_uint).div_ceil(16));
-        // SAFETY: the arguments match vda_blur; both buffers hold WIDTH *
-        // HEIGHT floats and differ.
+        let grid = ((self.shape.width as c_uint).div_ceil(16), (self.shape.height as c_uint).div_ceil(16));
+        // SAFETY: the arguments match vda_blur; both buffers hold self.shape.width *
+        // self.shape.height floats and differ.
         unsafe { launch(self.api, self.kernels.blur, grid, (16, 16), &mut args) }
     }
 
@@ -714,7 +776,7 @@ impl VdaModel {
     /// Runs on an already normalised model input; `first` cold-starts.
     pub(crate) fn infer_normalized(&mut self, image: &[f32], first: bool) -> Result<(Vec<f32>, StepReport), String> {
         let report = self.with_context(|m| {
-            // SAFETY: image holds 3 * WIDTH * HEIGHT floats.
+            // SAFETY: image holds 3 * self.shape.width * self.shape.height floats.
             check("cuMemcpyHtoD", unsafe { (m.api.cu_memcpy_htod)(m.image, image.as_ptr().cast(), image.len() * 4) })?;
             if first { m.cold_start(Instant::now()) } else { m.step(Instant::now()) }
         })?;
@@ -779,11 +841,12 @@ fn open_graph(
     gpu: &str,
     api: &'static Api,
     ctx: CuContext,
+    shape: Shape,
 ) -> Result<Graph, String> {
     let file = path.file_name().and_then(|n| n.to_str()).unwrap_or("model");
     if backend == Backend::TensorRt && std::env::var("METEOR_TENSORRT").as_deref() != Ok("ort") {
         match crate::tensorrt::init() {
-            Ok(version) => return open_native(path, fp16, opt_level, cache_dir, sha256, gpu, &version, api, ctx),
+            Ok(version) => return open_native(path, fp16, opt_level, cache_dir, sha256, gpu, &version, api, ctx, shape),
             Err(err) if cfg!(feature = "onnxruntime") => {
                 log::warn!("TensorRT without ONNX Runtime isn't available ({err}); using ONNX Runtime's")
             }
@@ -791,27 +854,27 @@ fn open_graph(
         }
     }
     #[cfg(feature = "onnxruntime")]
-    return ort_graph::open(path, backend, fp16, opt_level, cache_dir, sha256, gpu);
+    return ort_graph::open(path, backend, fp16, opt_level, cache_dir, sha256, gpu, shape);
     #[cfg(not(feature = "onnxruntime"))]
     Err(format!("{file}: {} isn't available in this build without ONNX Runtime", backend.label()))
 }
 
 /// The graph's inputs: the image, and on the step (`with_caches`) the
 /// eight packed histories.
-fn expected_inputs(with_caches: bool) -> Vec<(String, Vec<i64>)> {
-    let mut expected = vec![("image".to_string(), vec![1, 1, 3, HEIGHT as i64, WIDTH as i64])];
+fn expected_inputs_shape(with_caches: bool, shape: Shape) -> Vec<(String, Vec<i64>)> {
+    let mut expected = vec![("image".to_string(), vec![1, 1, 3, shape.height as i64, shape.width as i64])];
     if with_caches {
         expected.extend(
-            STATES.iter().enumerate().map(|(i, &(t, c))| (format!("cache_{i}"), vec![t as i64, HISTORY as i64, c as i64])),
+            shape.states.iter().enumerate().map(|(i, &(t, c))| (format!("cache_{i}"), vec![t as i64, HISTORY as i64, c as i64])),
         );
     }
     expected
 }
 
 /// The depth, then the eight new states.
-fn output_shapes() -> Vec<(String, Vec<usize>)> {
-    let mut shapes = vec![("depth".to_string(), vec![1usize, 1, HEIGHT, WIDTH])];
-    shapes.extend(STATES.iter().enumerate().map(|(i, &(t, c))| (format!("updated_cache_{i}"), vec![t, 1, c])));
+fn output_shapes_shape(shape: Shape) -> Vec<(String, Vec<usize>)> {
+    let mut shapes = vec![("depth".to_string(), vec![1usize, 1, shape.height, shape.width])];
+    shapes.extend(shape.states.iter().enumerate().map(|(i, &(t, c))| (format!("updated_cache_{i}"), vec![t, 1, c])));
     shapes
 }
 
@@ -836,6 +899,7 @@ fn open_native(
     version: &str,
     api: &'static Api,
     ctx: CuContext,
+    shape: Shape,
 ) -> Result<Graph, String> {
     use crate::tensorrt::{BuildOptions, Engine};
     let file = path.file_name().and_then(|n| n.to_str()).unwrap_or("model");
@@ -870,13 +934,13 @@ fn open_native(
         };
         log::info!("{file}: TensorRT {precision} engine {} (native, {})", graph.engine, dir.display());
 
-        for (name, shape) in expected_inputs(fp16) {
+        for (name, shape) in expected_inputs_shape(fp16, shape) {
             let found = engine.tensor(&name).filter(|t| t.input && t.dtype == 0).map(|t| t.shape.clone());
             if found.as_ref() != Some(&shape) {
                 return Err(format!("{file}: expected f32 input {name} {shape:?}, found {found:?}"));
             }
         }
-        for (name, shape) in output_shapes() {
+        for (name, shape) in output_shapes_shape(shape) {
             let expected: Vec<i64> = shape.iter().map(|&d| d as i64).collect();
             let found = engine.tensor(&name).filter(|t| !t.input && t.dtype == 0).map(|t| t.shape.clone());
             if found.as_ref() != Some(&expected) {
@@ -1167,34 +1231,44 @@ mod tests {
                 (((x * 7 + y * 13 + c * 29) % 255) as f32 / 255.0 + ((x / 9 + y / 5) % 2) as f32 * 0.3).min(1.0)
             })
             .collect();
-        let expected = resize_normalize(&src, sw, sh);
         let kernel = load_functions(api, ctx, PTX, &[c"vda_resize_normalize"]).unwrap()[0];
-        let mut got = vec![0f32; expected.len()];
-        unsafe {
-            (api.cu_ctx_push)(ctx);
-            let (mut s, mut d) = (0u64, 0u64);
-            check("cuMemAlloc", (api.cu_mem_alloc)(&mut s, src.len() * 4)).unwrap();
-            check("cuMemAlloc", (api.cu_mem_alloc)(&mut d, got.len() * 4)).unwrap();
-            check("cuMemcpyHtoD", (api.cu_memcpy_htod)(s, src.as_ptr().cast(), src.len() * 4)).unwrap();
-            let (mut a, mut b, mut w, mut h) = (sw as c_int, sh as c_int, WIDTH as c_int, HEIGHT as c_int);
-            let mut args: [*mut c_void; 6] = [
-                (&mut s as *mut u64).cast(),
-                (&mut a as *mut c_int).cast(),
-                (&mut b as *mut c_int).cast(),
-                (&mut w as *mut c_int).cast(),
-                (&mut h as *mut c_int).cast(),
-                (&mut d as *mut u64).cast(),
-            ];
-            let grid = ((WIDTH as c_uint).div_ceil(16), (HEIGHT as c_uint).div_ceil(16));
-            launch(api, kernel, grid, (16, 16), &mut args).unwrap();
-            check("cuMemcpyDtoH", (api.cu_memcpy_dtoh)(got.as_mut_ptr().cast(), d, got.len() * 4)).unwrap();
-            (api.cu_mem_free)(s);
-            (api.cu_mem_free)(d);
-            let mut popped = ptr::null_mut();
-            (api.cu_ctx_pop)(&mut popped);
+        // The whole frame to 518x294, and a 2x detail tile: the right-hand
+        // 720 columns to 392x392, as if they were the whole image.
+        let crop: Vec<f32> = (0..3 * 720 * sh).map(|i| src[(i / 720) * sw + sw - 720 + i % 720]).collect();
+        for ((x, width), (w, h), expected) in [
+            ((0, sw), (WIDTH, HEIGHT), resize_normalize(&src, sw, sh)),
+            ((sw - 720, 720), (392, 392), resize_normalize_size(&crop, 720, sh, 392, 392)),
+        ] {
+            let mut got = vec![0f32; expected.len()];
+            unsafe {
+                (api.cu_ctx_push)(ctx);
+                let (mut s, mut d) = (0u64, 0u64);
+                check("cuMemAlloc", (api.cu_mem_alloc)(&mut s, src.len() * 4)).unwrap();
+                check("cuMemAlloc", (api.cu_mem_alloc)(&mut d, got.len() * 4)).unwrap();
+                check("cuMemcpyHtoD", (api.cu_memcpy_htod)(s, src.as_ptr().cast(), src.len() * 4)).unwrap();
+                let (mut a, mut b, mut w, mut h) = (sw as c_int, sh as c_int, w as c_int, h as c_int);
+                let (mut cx, mut cw) = (x as c_int, width as c_int);
+                let mut args: [*mut c_void; 8] = [
+                    (&mut s as *mut u64).cast(),
+                    (&mut a as *mut c_int).cast(),
+                    (&mut b as *mut c_int).cast(),
+                    (&mut cx as *mut c_int).cast(),
+                    (&mut cw as *mut c_int).cast(),
+                    (&mut w as *mut c_int).cast(),
+                    (&mut h as *mut c_int).cast(),
+                    (&mut d as *mut u64).cast(),
+                ];
+                let grid = ((w as c_uint).div_ceil(16), (h as c_uint).div_ceil(16));
+                launch(api, kernel, grid, (16, 16), &mut args).unwrap();
+                check("cuMemcpyDtoH", (api.cu_memcpy_dtoh)(got.as_mut_ptr().cast(), d, got.len() * 4)).unwrap();
+                (api.cu_mem_free)(s);
+                (api.cu_mem_free)(d);
+                let mut popped = ptr::null_mut();
+                (api.cu_ctx_pop)(&mut popped);
+            }
+            let worst = expected.iter().zip(&got).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+            assert!(worst < 1e-5, "columns {x}..{}: worst difference {worst}", x + width);
         }
-        let worst = expected.iter().zip(&got).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
-        assert!(worst < 1e-5, "worst difference {worst}");
     }
 
     fn correlation(a: &[f32], b: &[f32]) -> f64 {
@@ -1319,5 +1393,60 @@ mod tests {
         );
         assert_eq!(resets, 1, "only the first frame should cold-start");
         assert!(worst > 0.999, "worst-frame correlation {worst}");
+    }
+}
+
+#[cfg(test)]
+mod square_contract_tests {
+    use super::*;
+    #[test]
+    fn square_temporal_contract_matches_export() {
+        let inputs=expected_inputs_shape(true,SQUARE);
+        assert_eq!(inputs[0].1,vec![1,1,3,392,392]);
+        assert_eq!(inputs[3].1,vec![196,31,384]);
+        assert_eq!(inputs[7].1,vec![3136,31,64]);
+        assert_eq!(output_shapes_shape(SQUARE)[0].1,vec![1,1,392,392]);
+        assert_eq!(expected_inputs_shape(true,STANDARD)[1].1,vec![777,31,192]);
+    }
+}
+
+#[cfg(test)]
+mod square_gpu_tests {
+    use super::*;
+    #[test]
+    #[ignore = "requires the 2x detail graphs, NVIDIA and TensorRT; may build engines"]
+    fn square_streaming_smoke() {
+        let meteor=Path::new(env!("CARGO_MANIFEST_DIR")).join("target/release/nightfall-meteor");
+        // SAFETY: set before TensorRT builder lookup; explicit isolated test only.
+        unsafe { std::env::set_var("METEOR_BUILDER",meteor); }
+        crate::tensorrt::configure(None);
+        let mut model=VdaModel::load_square(&crate::config::default_models_dir(),Backend::TensorRt,&crate::config::cache_dir().join("tensorrt")).unwrap();
+        assert_eq!(model.output_size(),(392,392));
+        // Reproduce the old failure even though the actual depth output is finite.
+        model.with_context(|m| {
+            let stale_flag=3u32;
+            check("seed old-path flag",unsafe{(m.api.cu_memcpy_htod)(m.readback,(&stale_flag as *const u32).cast(),4)})?;
+            assert!(m.cold_start(Instant::now()).is_err());
+            Ok(())
+        }).unwrap();
+        assert!(model.download_depth(model.cold.outputs[0]).unwrap().iter().all(|v|v.is_finite()));
+        for _ in 0..3 {
+            model.with_context(|m| {
+                let stale_flag=3u32;
+                // SAFETY: readback begins with an allocated u32 error flag.
+                check("seed stale warm-up flag",unsafe{(m.api.cu_memcpy_htod)(m.readback,(&stale_flag as *const u32).cast(),4)})
+            }).unwrap();
+            model.warm_up().expect("warm-up must clear a reused error flag");
+        }
+
+        let rgb:Vec<u8>=(0..392*392*3).map(|i|((i/3%392+i/3/392)%256)as u8).collect();
+        for i in 0..4 {
+            let report=model.infer_rgb(&rgb,(392,392)).unwrap();
+            let map=model.download_depth(report.depth).unwrap();
+            assert_eq!(map.len(),392*392);assert!(map.iter().all(|v|v.is_finite()));
+            eprintln!("Square frame {i}: {:.2} ms; reset={:?}",report.model.as_secs_f64()*1000.,report.reset);
+        }
+        model.reset("test new stream");
+        assert!(model.infer_rgb(&rgb,(392,392)).unwrap().reset.is_some());
     }
 }
