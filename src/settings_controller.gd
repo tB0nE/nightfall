@@ -1565,6 +1565,11 @@ func toggle_button_guide():
 	main.settings.button_guide_enabled = not main.settings.button_guide_enabled
 	_save_setting(main._ui_button_guide_btn, "On" if main.settings.button_guide_enabled else "Off")
 
+func toggle_controller_models():
+	main.settings.controller_models_enabled = not main.settings.controller_models_enabled
+	main.apply_controller_models_setting()
+	_save_setting(main._ui_controller_models_btn, "On" if main.settings.controller_models_enabled else "Off")
+
 func toggle_mouse_follows_pointer():
 	main.settings.mouse_follows_pointer = not main.settings.mouse_follows_pointer
 	_save_setting(main._ui_mouse_follows_btn, "On" if main.settings.mouse_follows_pointer else "Off")

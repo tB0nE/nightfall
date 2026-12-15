@@ -71,6 +71,7 @@ var extended_bitrate_limits := false:
 		VideoEncodingOptions.extended_limits = value
 var grip_scroll_enabled := false
 var button_guide_enabled := true
+var controller_models_enabled := true
 var screen_crop_mode: int = DEFAULT_SCREEN_CROP_MODE
 var screen_host_background: bool = false
 var screen_key_mode: int = 0
@@ -160,6 +161,7 @@ func reset_display() -> void:
 func reset_general() -> void:
 	grip_scroll_enabled = false
 	button_guide_enabled = true
+	controller_models_enabled = true
 	browser_resolution = DEFAULT_BROWSER_RESOLUTION
 	cursor_mode = DEFAULT_CURSOR_MODE
 	pointer_steady = DEFAULT_POINTER_STEADY

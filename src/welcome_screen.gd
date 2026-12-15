@@ -12,6 +12,21 @@ var _auto_retry := 0.0
 ## The last server, for start-up (main.gd reads it too).
 var last_connection_path := "user://last_connection.cfg"
 var _auto_suppressed := false
+## The picture behind the welcome menu, and its per-eye map from
+## tools/welcome_stereo.py (null when it has none).
+var background_picture: Texture2D
+var background_stereo_map: Texture2D
+var _background_rect: TextureRect
+var _background_drawn_by_layers := false
+
+## While the screen layers draw the picture themselves, one view per eye
+## (CompositionLayerManager.sync_welcome_backgrounds()), the welcome viewport
+## holds only the menu, over a transparent background.
+func set_background_drawn_by_layers(on: bool) -> void:
+	_background_drawn_by_layers = on
+	if is_instance_valid(_background_rect):
+		_background_rect.visible = not on
+	main.welcome_viewport.transparent_bg = on
 
 func resume_auto_xr() -> void:
 	_auto_suppressed = false
@@ -89,13 +104,23 @@ func build_welcome_ui():
 		"res://src/assets/twilight_of_life.png",
 		"res://src/assets/jungle_twlight.png",
 	]
+	var picture_path: String = twilight_images[randi() % twilight_images.size()]
+	background_picture = load(picture_path)
+	# Made by tools/welcome_stereo.py; without one the picture stays flat.
+	var map_path := picture_path.get_basename() + ".stereo.png"
+	background_stereo_map = load(map_path) if ResourceLoader.exists(map_path) else null
 	var bg = TextureRect.new()
+	bg.name = "WelcomeBackground"
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	bg.texture = load(twilight_images[randi() % twilight_images.size()])
+	bg.texture = background_picture
 	bg.expand_mode = TextureRect.EXPAND_FIT_WIDTH_PROPORTIONAL
 	bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(bg)
+	_background_rect = bg
+	set_background_drawn_by_layers(_background_drawn_by_layers)
+	if main.comp:
+		main.comp.refresh_welcome_backgrounds()
 
 	var screens = Node.new()
 	screens.name = "Screens"

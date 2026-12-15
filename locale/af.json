@@ -283,6 +283,8 @@
 	"Smooths out judder. Low Latency adds little delay; Balanced adds more.": "Minder rukkerigheid. Lae vertraging: min vertraging; Gebalanseer: meer.",
 	"Button Guide": "Knoppiegids",
 	"Show what the controller buttons do, beside the screen.": "Wys langs die skerm wat die kontroleerknoppies doen.",
+	"Controller Models": "Kontroleerdermodelle",
+	"Show the controllers in your hands, not only their pointers.": "Wys die kontroleerders in jou hande, nie net hul wysers nie.",
 	"Select Monitor": "Kies monitor",
 	"Start on": "Begin op",
 	"PC monitor": "PC-monitor",

@@ -283,6 +283,8 @@
 	"Smooths out judder. Low Latency adds little delay; Balanced adds more.": "減少卡頓。低延遲只增加少量延遲，平衡更流暢。",
 	"Button Guide": "按鍵提示",
 	"Show what the controller buttons do, beside the screen.": "在螢幕上顯示控制器按鍵的目前作用。",
+	"Controller Models": "控制器模型",
+	"Show the controllers in your hands, not only their pointers.": "顯示你手中的控制器，而不只是指標。",
 	"Select Monitor": "選擇顯示器",
 	"Start on": "啟動於",
 	"PC monitor": "電腦顯示器",

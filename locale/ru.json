@@ -283,6 +283,8 @@
 	"Smooths out judder. Low Latency adds little delay; Balanced adds more.": "Убирает рывки. «Низкая задержка» быстрее, «Сбалансированный» плавнее.",
 	"Button Guide": "Подсказка кнопок",
 	"Show what the controller buttons do, beside the screen.": "Показывает рядом с экраном действия кнопок контроллеров.",
+	"Controller Models": "Модели контроллеров",
+	"Show the controllers in your hands, not only their pointers.": "Показывать контроллеры в руках, а не только их указатели.",
 	"Select Monitor": "Выбрать монитор",
 	"Start on": "Начинать с",
 	"PC monitor": "Монитор ПК",

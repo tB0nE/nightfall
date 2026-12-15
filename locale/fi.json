@@ -283,6 +283,8 @@
 	"Smooths out judder. Low Latency adds little delay; Balanced adds more.": "Tasoittaa nykimistä. Matala viive lisää vähän viivettä, Tasapainoinen enemmän.",
 	"Button Guide": "Painikeopas",
 	"Show what the controller buttons do, beside the screen.": "Näytä ruudun vieressä, mitä ohjainten painikkeet tekevät.",
+	"Controller Models": "Ohjainmallit",
+	"Show the controllers in your hands, not only their pointers.": "Näytä ohjaimet käsissäsi, ei vain niiden osoittimia.",
 	"Select Monitor": "Valitse näyttö",
 	"Start on": "Aloita näytöllä",
 	"PC monitor": "PC:n näyttö",

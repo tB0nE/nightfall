@@ -283,6 +283,8 @@
 	"Smooths out judder. Low Latency adds little delay; Balanced adds more.": "Udglatter hakken. Lav forsinkelse tilføjer lidt forsinkelse; Balanceret mere.",
 	"Button Guide": "Knapguide",
 	"Show what the controller buttons do, beside the screen.": "Vis ved siden af skærmen, hvad controllerknapperne gør.",
+	"Controller Models": "Controllermodeller",
+	"Show the controllers in your hands, not only their pointers.": "Vis controllerne i dine hænder, ikke kun deres pegere.",
 	"Select Monitor": "Vælg skærm",
 	"Start on": "Start på",
 	"PC monitor": "PC-skærm",

@@ -283,6 +283,8 @@
 	"Smooths out judder. Low Latency adds little delay; Balanced adds more.": "カクつきを抑えます。低遅延は遅延が少なく、バランスはより滑らかです。",
 	"Button Guide": "ボタンガイド",
 	"Show what the controller buttons do, beside the screen.": "画面に、コントローラーの各ボタンの動作を表示します。",
+	"Controller Models": "コントローラーモデル",
+	"Show the controllers in your hands, not only their pointers.": "ポインターだけでなく、手に持ったコントローラーを表示します。",
 	"Select Monitor": "モニターを選択",
 	"Start on": "開始画面",
 	"PC monitor": "PCのモニター",

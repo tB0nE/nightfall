@@ -283,6 +283,8 @@
 	"Smooths out judder. Low Latency adds little delay; Balanced adds more.": "Takılmaları azaltır. Düşük gecikme az gecikme ekler; Dengeli daha fazla.",
 	"Button Guide": "Tuş Rehberi",
 	"Show what the controller buttons do, beside the screen.": "Kumanda tuşlarının işlevini ekranın yanında gösterir.",
+	"Controller Models": "Kumanda Modelleri",
+	"Show the controllers in your hands, not only their pointers.": "Yalnızca işaretçileri değil, elinizdeki kumandaları da gösterir.",
 	"Select Monitor": "Monitör seç",
 	"Start on": "Başlangıç ekranı",
 	"PC monitor": "PC monitörü",

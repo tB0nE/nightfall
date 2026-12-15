@@ -35,6 +35,7 @@ static func write_app(config: ConfigFile, settings: AppSettings) -> void:
 	config.set_value("screen", "double_click_mode", settings.double_click_mode)
 	config.set_value("controller", "grip_scroll", settings.grip_scroll_enabled)
 	config.set_value("controller", "button_guide", settings.button_guide_enabled)
+	config.set_value("controller", "models", settings.controller_models_enabled)
 	config.set_value("controller", "mouse_follows_pointer", settings.mouse_follows_pointer)
 	config.set_value("screen", "high_refresh_rates", settings.high_refresh_rates)
 	config.set_value("screen", "passthrough_fade_pct", settings.passthrough_fade_pct)
@@ -123,6 +124,8 @@ static func read_app(
 	settings.grip_scroll_enabled = grip_scroll if grip_scroll is bool else false
 	var button_guide = config.get_value("controller", "button_guide", true)
 	settings.button_guide_enabled = button_guide if button_guide is bool else true
+	var controller_models = config.get_value("controller", "models", true)
+	settings.controller_models_enabled = controller_models if controller_models is bool else true
 	settings.ambient_mode = clampi(
 		config.get_value("screen", "ambient_mode", AppSettings.DEFAULT_AMBIENT_MODE), 0, 3)
 	settings.eye_resolution_auto = bool(config.get_value("screen", "eye_resolution_auto", true))

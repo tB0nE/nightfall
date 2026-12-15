@@ -237,6 +237,7 @@ func refresh_browser_screen(s: VRScreen) -> void:
 			s.comp_cylinder.visible = false
 		if s.comp_viewport:
 			s.comp_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		sync_welcome_backgrounds()
 		return
 	for mat in get_shader_mats(s):
 		if mat and mat.shader != _get_sdr_shader():
@@ -262,6 +263,7 @@ func refresh_browser_screen(s: VRScreen) -> void:
 			s._original_mat = s.material_override
 		if _transparent_mat:
 			s.material_override = _transparent_mat
+	sync_welcome_backgrounds()
 
 func get_stream_cursor_pair(index: int, s: VRScreen = null) -> Array:
 	if s == null:
@@ -305,6 +307,7 @@ func setup_screen(s: VRScreen, with_stereo: bool = true):
 	s.comp_shader_mat.set_shader_parameter("main_texture", VRScreen.placeholder_texture())
 	s.comp_yuv_rect.material = s.comp_shader_mat
 	s.comp_bezel_rect.add_child(s.comp_yuv_rect)
+	s.comp_welcome_bg = _make_welcome_background(s.comp_yuv_rect, 0)
 	var dd = _make_loading_dots()
 	s.comp_loading_label = dd["container"]
 	s.comp_loading_dots = dd["dots"]
@@ -365,6 +368,7 @@ func ensure_stereo_layers(s: VRScreen) -> void:
 	s.comp_shader_mat_left.set_shader_parameter("eye_index", 1)
 	s.comp_yuv_rect_left.material = s.comp_shader_mat_left
 	s.comp_bezel_rect_left.add_child(s.comp_yuv_rect_left)
+	s.comp_welcome_bg_left = _make_welcome_background(s.comp_yuv_rect_left, 1)
 	var dd_left = _make_loading_dots()
 	s.comp_loading_label_left = dd_left["container"]
 	s.comp_loading_dots_left = dd_left["dots"]
@@ -391,6 +395,7 @@ func ensure_stereo_layers(s: VRScreen) -> void:
 	s.comp_shader_mat_right.set_shader_parameter("eye_index", 2)
 	s.comp_yuv_rect_right.material = s.comp_shader_mat_right
 	s.comp_bezel_rect_right.add_child(s.comp_yuv_rect_right)
+	s.comp_welcome_bg_right = _make_welcome_background(s.comp_yuv_rect_right, 2)
 	var dd_right = _make_loading_dots()
 	s.comp_loading_label_right = dd_right["container"]
 	s.comp_loading_dots_right = dd_right["dots"]
@@ -428,6 +433,109 @@ func _make_yuv_rect() -> ColorRect:
 	r.grow_horizontal = 2
 	r.grow_vertical = 2
 	return r
+
+## How far apart the two eyes see the welcome picture's farthest scenery on
+## the screen, in metres. Half a typical eye spacing puts it about twice as far
+## away as the screen, whatever the screen's size, without the eyes ever
+## having to turn outwards.
+const WELCOME_FAR_SEPARATION_M := 0.032
+## Must match welcome_background.gdshader and tools/welcome_stereo.py.
+const WELCOME_REFERENCE_HALF_SHIFT_PX := 32.0
+var _welcome_background_shader: Shader
+
+## The welcome picture behind the menu in one composition viewport: a child of
+## its yuv rect drawn behind it (show_behind_parent), so it covers exactly the
+## picture area inside the bezel. eye: 0 mono, 1 left, 2 right.
+func _make_welcome_background(yuv: ColorRect, eye: int) -> TextureRect:
+	if _welcome_background_shader == null:
+		_welcome_background_shader = load("res://src/shaders/welcome_background.gdshader")
+	var r := TextureRect.new()
+	r.name = "WelcomeBackground"
+	r.show_behind_parent = true
+	r.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	r.stretch_mode = TextureRect.STRETCH_SCALE
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var mat := ShaderMaterial.new()
+	mat.shader = _welcome_background_shader
+	mat.set_shader_parameter("eye", eye)
+	r.material = mat
+	r.visible = false
+	yuv.add_child(r)
+	return r
+
+## The half shift, in picture pixels, that puts the welcome picture's far
+## scenery WELCOME_FAR_SEPARATION_M apart on screen s.
+func welcome_half_shift_px(s: VRScreen) -> float:
+	var ws = _welcome_screen()
+	var picture: Texture2D = ws.background_picture if ws else null
+	if picture == null or s.mesh_size.x <= 0.0:
+		return 0.0
+	var half := 0.5 * WELCOME_FAR_SEPARATION_M / s.mesh_size.x * float(picture.get_width())
+	return minf(half, WELCOME_REFERENCE_HALF_SHIFT_PX)
+
+## Whether screen s shows the welcome menu now, rather than media.
+func _shows_welcome(s: VRScreen) -> bool:
+	if s == main.primary_screen:
+		return not main.primary_media_active()
+	return _independent_welcome(s)
+
+## Whether the primary screen's welcome menu goes on its two eye layers, so its
+## picture is seen in depth (the map exists and the eye layers do).
+func _welcome_stereo_ready() -> bool:
+	var ws = _welcome_screen()
+	if not available or ws == null or ws.background_stereo_map == null:
+		return false
+	var s: VRScreen = main.primary_screen
+	return s != null and not main.primary_media_active() \
+		and s.comp_cylinder_left != null and s.comp_cylinder_right != null \
+		and s.comp_shader_mat_left != null and s.comp_shader_mat_right != null
+
+## Shows the welcome picture behind the menu in every composition viewport
+## that shows the welcome menu, one view per eye, and hides it everywhere
+## else. While any viewport draws it, the welcome viewport drops its own copy
+## and keeps only the menu. Cheap to call often: it only writes what changed.
+func sync_welcome_backgrounds() -> void:
+	var ws = _welcome_screen()
+	if ws == null:
+		return
+	var drawn := false
+	for s in main.screens:
+		var on: bool = available and in_use and _shows_welcome(s)
+		var half := welcome_half_shift_px(s) if on else 0.0
+		for bg in [s.comp_welcome_bg, s.comp_welcome_bg_left, s.comp_welcome_bg_right]:
+			if bg == null:
+				continue
+			if bg.visible != on:
+				bg.visible = on
+			if on:
+				_apply_welcome_background(bg, half)
+		drawn = drawn or on
+	if drawn != ws._background_drawn_by_layers:
+		ws.set_background_drawn_by_layers(drawn)
+
+## The welcome screen, or null (also where main is a test's stand-in without one).
+func _welcome_screen():
+	return main.get("welcome_screen")
+
+func _apply_welcome_background(bg: TextureRect, half_shift_px: float) -> void:
+	var ws = _welcome_screen()
+	var picture: Texture2D = ws.background_picture
+	var map: Texture2D = ws.background_stereo_map
+	if bg.texture != picture:
+		bg.texture = picture
+		bg.material.set_shader_parameter("picture", picture)
+	if bg.get_meta("stereo_map", null) != map:
+		bg.set_meta("stereo_map", map)
+		bg.material.set_shader_parameter("stereo_map", map)
+	var shift := half_shift_px if map != null else 0.0
+	if bg.get_meta("half_shift_px", -1.0) != shift:
+		bg.set_meta("half_shift_px", shift)
+		bg.material.set_shader_parameter("half_shift_px", shift)
+
+## A new welcome picture was chosen (WelcomeScreen.build_welcome_ui()).
+func refresh_welcome_backgrounds() -> void:
+	sync_welcome_backgrounds()
 
 const DOT_COLOR := Color(0.25, 0.25, 0.25)
 const DOT_BASE_FONT_SIZE := 96
@@ -1080,6 +1188,8 @@ func setup_background_equirect():
 	# pointing ray is hidden. Pose and visibility stay in main.gd for now.
 	main.composition_controller_markers.setup(main, main.xr_origin)
 	main._log("[COMP] Controller position marker composition layers created")
+	# Touch Plus models drawn per eye (composition_controller_models.gd).
+	main.composition_controller_models.setup(main, main.xr_origin)
 
 	# Cheap, shader-driven hand triangles replace the earlier full hand-skeleton
 	# viewport capture. Pose updates remain in main's XR interaction loop.
@@ -1109,6 +1219,7 @@ func connect_welcome_texture():
 			mat.set_shader_parameter("main_texture", main.get_welcome_content_texture())
 			mat.set_shader_parameter("yuv_mode", 0)
 	main.primary_screen.comp_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	sync_welcome_backgrounds()
 
 ## Padding (px per side) every composition viewport carries for the bezel.
 const BEZEL_PX := 8
@@ -1443,20 +1554,28 @@ func switch_to_comp_layer():
 		main._log("[COMP] Not available, using mesh rendering")
 		return
 	# The saved SBS/AI-3D preference is allowed to remain selected on the
-	# welcome screen, but the welcome screen itself is always mono.  A delayed
-	# AI-3D commit can arrive after disconnect; using get_stereo_mode() here
-	# would reactivate the old stereo OpenXR layers while no stream exists.
-	# That stale layer transition was observed immediately before the Quest GL
-	# thread null-dereference crash.
+	# welcome screen, but it never applies there: the stream's stereo path is
+	# for media only. A delayed AI-3D commit can arrive after disconnect; using
+	# get_stereo_mode() here would reactivate the old stereo OpenXR layers
+	# while no stream exists. That stale layer transition was observed
+	# immediately before the Quest GL thread null-dereference crash.
 	var stereo = main.settings_controller.get_stereo_mode() if main.settings_controller else 0
 	if main.primary_media_active() and stereo > 0:
 		switch_to_stereo_comp_layer()
 		return
 	in_use = true
 	main.stream_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	# The welcome menu itself does use the primary's eye layers when its
+	# picture has a stereo map: each eye gets the same menu over its own view
+	# of the picture (sync_welcome_backgrounds()). Those layers then show the
+	# welcome viewport, never stream textures, and they are not hidden here
+	# first, so they are not toggled off and on within one call.
+	var welcome_stereo := _welcome_stereo_ready()
 	for scr in main.screens:
 		# Every screen, not just the current primary: an earlier primary keeps
 		# its eye layers.
+		if welcome_stereo and scr == main.primary_screen:
+			continue
 		if scr.comp_cylinder_left: scr.comp_cylinder_left.visible = false
 		if scr.comp_cylinder_right: scr.comp_cylinder_right.visible = false
 		if scr.comp_viewport_left: scr.comp_viewport_left.render_target_update_mode = SubViewport.UPDATE_DISABLED
@@ -1464,6 +1583,9 @@ func switch_to_comp_layer():
 	for scr in main.screens:
 		if _independent_browser(scr):
 			refresh_browser_screen(scr)
+			continue
+		if welcome_stereo and scr == main.primary_screen:
+			_show_welcome_on_eye_layers(scr)
 			continue
 		if scr.comp_cylinder:
 			scr.comp_layer = scr.comp_cylinder
@@ -1480,6 +1602,26 @@ func switch_to_comp_layer():
 	update_bezel()
 	_refresh_ambient_source()
 	_ambient_dirty = true
+	sync_welcome_backgrounds()
+
+## The welcome menu on the primary's two eye layers, flat (stereo_mode 0): the
+## depth comes only from each eye's own view of the picture behind it.
+func _show_welcome_on_eye_layers(s: VRScreen) -> void:
+	if s.comp_cylinder and s.comp_cylinder.visible:
+		s.comp_cylinder.visible = false
+	s.comp_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	var welcome: Texture2D = main.get_welcome_content_texture()
+	for eye in [[s.comp_cylinder_left, s.comp_viewport_left, s.comp_shader_mat_left, 1],
+			[s.comp_cylinder_right, s.comp_viewport_right, s.comp_shader_mat_right, 2]]:
+		var mat: ShaderMaterial = eye[2]
+		mat.set_shader_parameter("main_texture", welcome)
+		mat.set_shader_parameter("yuv_mode", 0)
+		mat.set_shader_parameter("stereo_mode", 0)
+		mat.set_shader_parameter("eye_index", eye[3])
+		SphereLayers.bind(eye[0], eye[1])
+		if not eye[0].visible:
+			eye[0].visible = true
+		eye[1].render_target_update_mode = SubViewport.UPDATE_ALWAYS
 
 func switch_to_stereo_comp_layer():
 	if not available:
@@ -1537,6 +1679,7 @@ func switch_to_stereo_comp_layer():
 		bind_yuv_textures()
 	_refresh_ambient_source()
 	_ambient_dirty = true
+	sync_welcome_backgrounds()
 	main._log("[COMP] Switched to stereo composition layer (mode=%d)" % stereo)
 
 func switch_to_mesh_rendering():
@@ -1583,9 +1726,12 @@ func switch_to_mesh_rendering():
 					shader_sharpen = 0.0 if runtime_sharpen_active else (0.5 if main.settings.sharpen_mode == main.SHARPEN_RUNTIME_NORMAL else 1.0)
 				mat.set_shader_parameter("sharpen", shader_sharpen)
 		bind_yuv_textures()
+	sync_welcome_backgrounds()
 
 func update_layer_size():
 	update_cylinder_params()
+	# The welcome picture's depth follows the screen's size.
+	sync_welcome_backgrounds()
 
 func clear_yuv_textures():
 	for s in main.screens:

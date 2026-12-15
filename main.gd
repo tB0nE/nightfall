@@ -336,6 +336,7 @@ var composition_pointers: CompositionPointerLayers = CompositionPointerLayers.ne
 var composition_controller_rays: CompositionControllerRays = CompositionControllerRays.new()
 var composition_toast: CompositionToast = CompositionToast.new()
 var composition_controller_markers: CompositionControllerMarkers = CompositionControllerMarkers.new()
+var composition_controller_models: CompositionControllerModels = CompositionControllerModels.new()
 var composition_hand_indicators: CompositionHandIndicators = CompositionHandIndicators.new()
 var composition_screen_controls: CompositionScreenControls = CompositionScreenControls.new()
 var _xr_resume_refresh_attempts := 0
@@ -557,6 +558,7 @@ var _ui_contrast_btn: Button
 var _ui_gamma_btn: Button
 var _ui_grip_scroll_btn: Button
 var _ui_button_guide_btn: Button
+var _ui_controller_models_btn: Button
 var _ui_extended_bitrate_btn: Button
 var _ui_ambient_btn: Button
 var _ui_ambient_color_btn: Button
@@ -1184,6 +1186,15 @@ func _update_marker_layers(_delta: float):
 		right_hand_resting,
 		left_hand_resting,
 		_is_using_hands)
+	# The models stay in controller (gamepad) mode: they are the controllers
+	# in hand, not pointers.
+	composition_controller_models.update(
+		settings.controller_models_enabled,
+		comp.in_use and is_xr_active and not _is_using_hands,
+		xr_origin,
+		right_hand,
+		left_hand,
+		_hand_alpha)
 
 func set_comp_grab_bar_color(viewport: SubViewport, color: Color):
 	CompositionLayerManager.set_grab_bar_color(viewport, color)
@@ -1711,6 +1722,7 @@ func _init_android_setup():
 			_load_controller_models()
 			if DEBUG_RENDER_MODEL_CONTROLLERS:
 				_setup_render_model_controllers()
+			apply_controller_models_setting()
 		_prepare_fade_materials("right")
 		_prepare_fade_materials("left")
 	settings.host.sbs_mode = clampi(settings.host.sbs_mode, 0, 2)
@@ -2817,7 +2829,7 @@ func _process_hand_tracking(_delta):
 				left_hand_raycast.transform = Transform3D.IDENTITY
 				left_hand_raycast.enabled = true
 			_log("[INPUT] Controllers active, showing controller models")
-			_set_controller_models_visible(true)
+			apply_controller_models_setting()
 
 	if _is_using_hands:
 		var right_tracker = XRServer.get_tracker("/user/hand_tracker/right")
@@ -3398,6 +3410,7 @@ func _reset_positions():
 	state_manager.save_state()
 
 func _load_controller_models():
+	_mesh_controller_models_loaded = true
 	var left_scene = load("res://models/controllers/MetaQuestTouchPlus_Left.fbx")
 	var right_scene = load("res://models/controllers/MetaQuestTouchPlus_Right.fbx")
 	if left_scene:
@@ -3412,6 +3425,16 @@ func _load_controller_models():
 		right_model.scale = Vector3(1.0, 1.0, 1.0)
 		right_model.rotation = Vector3(0, PI, 0)
 		_apply_controller_textures(right_model, false)
+
+## Mesh (projection) mode's models: the Controller Models setting switches
+## them, as it does the composition-layer ones (composition_controller_models.gd).
+func apply_controller_models_setting() -> void:
+	# Hiding them hides every other child of the hands too (rays excepted),
+	# so only where they were loaded.
+	if _mesh_controller_models_loaded:
+		_set_controller_models_visible(settings.controller_models_enabled and not _is_using_hands)
+
+var _mesh_controller_models_loaded := false
 
 func _set_controller_models_visible(visible_state: bool):
 	_set_hand_local_model_visible(right_hand, visible_state)

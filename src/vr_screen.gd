@@ -205,6 +205,11 @@ var comp_viewport_right: SubViewport = null
 var comp_yuv_rect: ColorRect = null
 var comp_yuv_rect_left: ColorRect = null
 var comp_yuv_rect_right: ColorRect = null
+## The welcome picture behind the menu, one per composition viewport
+## (CompositionLayerManager.sync_welcome_backgrounds()).
+var comp_welcome_bg: TextureRect = null
+var comp_welcome_bg_left: TextureRect = null
+var comp_welcome_bg_right: TextureRect = null
 var comp_loading_label: Control = null
 var comp_loading_label_left: Control = null
 var comp_loading_label_right: Control = null

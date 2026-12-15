@@ -283,6 +283,8 @@
 	"Smooths out judder. Low Latency adds little delay; Balanced adds more.": "Suaviza travadas. Baixa latência adiciona pouco atraso; Equilibrado, mais.",
 	"Button Guide": "Guia de botões",
 	"Show what the controller buttons do, beside the screen.": "Mostra ao lado da tela o que os botões do controle fazem.",
+	"Controller Models": "Modelos dos controles",
+	"Show the controllers in your hands, not only their pointers.": "Mostra os controles nas suas mãos, não só os ponteiros.",
 	"Select Monitor": "Selecionar monitor",
 	"Start on": "Começar em",
 	"PC monitor": "Monitor do PC",

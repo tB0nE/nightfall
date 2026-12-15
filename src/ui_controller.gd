@@ -1997,6 +1997,7 @@ func _build_menu_tab(
 			var field: StringName = option["field"]
 			var value: String = value_overrides.get(field, option["value"])
 			if field == &"_ui_button_guide_btn": value = "On" if main.settings.button_guide_enabled else "Off"
+			if field == &"_ui_controller_models_btn": value = "On" if main.settings.controller_models_enabled else "Off"
 			if field == &"_ui_grip_scroll_btn": value = "On" if main.settings.grip_scroll_enabled else "Off"
 			if field == &"_ui_extended_bitrate_btn": value = "On" if main.settings.extended_bitrate_limits else "Off"
 			var button := make_option_btn(option["label"], value)

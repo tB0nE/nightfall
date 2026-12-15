@@ -283,6 +283,8 @@
 	"Smooths out judder. Low Latency adds little delay; Balanced adds more.": "Omezuje trhání obrazu. Nízká latence přidá malé zpoždění, Vyvážené větší.",
 	"Button Guide": "Nápověda tlačítek",
 	"Show what the controller buttons do, beside the screen.": "Vedle obrazovky ukáže, co dělají tlačítka ovladačů.",
+	"Controller Models": "Modely ovladačů",
+	"Show the controllers in your hands, not only their pointers.": "Zobrazit ovladače ve vašich rukou, nejen jejich ukazatele.",
 	"Select Monitor": "Vybrat monitor",
 	"Start on": "Začít na",
 	"PC monitor": "Monitor PC",

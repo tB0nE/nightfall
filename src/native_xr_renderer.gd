@@ -381,6 +381,9 @@ func _disable_legacy_video() -> void:
 			if viewport:
 				viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	main.stream_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	var comp = main.get("comp")
+	if comp:
+		comp.sync_welcome_backgrounds()
 
 func process_frame(new_frame: bool) -> void:
 	refresh()

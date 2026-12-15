@@ -106,6 +106,7 @@ func load_host_state(ip: String):
 	main.ui_controller.update_monitor_tab()
 	main.ui_controller.update_option_btn(main._ui_grip_scroll_btn, "On" if main.settings.grip_scroll_enabled else "Off")
 	main.ui_controller.update_option_btn(main._ui_button_guide_btn, "On" if main.settings.button_guide_enabled else "Off")
+	main.ui_controller.update_option_btn(main._ui_controller_models_btn, "On" if main.settings.controller_models_enabled else "Off")
 	main.ui_controller.update_option_btn(main._ui_extended_bitrate_btn, "On" if main.settings.extended_bitrate_limits else "Off")
 	main.settings_controller.normalize_desktop_encoding()
 	main.ui_controller.update_codec_btn()
@@ -188,6 +189,7 @@ func sync_ui_to_settings(apply_runtime: bool = true):
 	if main.ui_controller:
 		main.ui_controller.update_option_btn(main._ui_grip_scroll_btn, "On" if main.settings.grip_scroll_enabled else "Off")
 		main.ui_controller.update_option_btn(main._ui_button_guide_btn, "On" if main.settings.button_guide_enabled else "Off")
+		main.ui_controller.update_option_btn(main._ui_controller_models_btn, "On" if main.settings.controller_models_enabled else "Off")
 		main.ui_controller.update_option_btn(main._ui_extended_bitrate_btn, "On" if main.settings.extended_bitrate_limits else "Off")
 	# Opening the menu only needs fresh labels. Reapplying shaders, ambient
 	# sources, and bezel geometry while a native/legacy viewport is live can

@@ -283,6 +283,8 @@
 	"Smooths out judder. Low Latency adds little delay; Balanced adds more.": "끊김을 줄입니다. 저지연은 지연이 적고, 균형은 더 부드럽습니다.",
 	"Button Guide": "버튼 안내",
 	"Show what the controller buttons do, beside the screen.": "화면에 컨트롤러 버튼의 기능을 표시합니다.",
+	"Controller Models": "컨트롤러 모델",
+	"Show the controllers in your hands, not only their pointers.": "포인터뿐 아니라 손에 든 컨트롤러를 표시합니다.",
 	"Select Monitor": "모니터 선택",
 	"Start on": "시작 화면",
 	"PC monitor": "PC 모니터",
