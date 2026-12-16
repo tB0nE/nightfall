@@ -1166,6 +1166,18 @@ func _update_laser_layers():
 		right_ray,
 		left_ray)
 
+## Controller mode is saved, so a stream can start with the pointer already hidden. Say so,
+## with the gesture that brings the pointer back (#125).
+func _announce_saved_controller_mode() -> void:
+	if controller_mapper == null or not controller_mapper.is_active() or not controller_mapper.is_gamepad_mode():
+		return
+	var seq := _stream_start_seq
+	_log("[PAD] Stream started in controller mode; pointer hidden")
+	await get_tree().create_timer(2.0).timeout
+	if seq != _stream_start_seq or not is_streaming or not pad_hides_pointer():
+		return
+	ui_controller.show_temporary_status("Controller mode is on. %s to point again." % controller_mapper.toggle_hint(), 6.0)
+
 ## Controller mode during a stream turns the controllers into a gamepad: no
 ## rays, markers or contact dot, except while Nightfall's menu or keyboard
 ## needs the pointer.
@@ -1307,6 +1319,8 @@ func _on_stream_started():
 	# few times shortly after connecting, by which point the new session's
 	# first real frame should have landed.
 	_stream_start_seq += 1
+	if not was_restarting:
+		_announce_saved_controller_mode()
 	if not native_expected:
 		_retry_yuv_bind(_stream_start_seq)
 	else:

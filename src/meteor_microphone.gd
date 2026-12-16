@@ -22,6 +22,7 @@ var _retry_at := 0.0
 var _last_error := ""
 var _log_at := 0.0
 var _logged_packets := 0
+var _told_unavailable := false
 var _peak := 0.0
 
 func _init(owner) -> void:
@@ -78,11 +79,25 @@ func set_paused(paused: bool) -> void:
 	if paused and _running:
 		_stop("app paused")
 
+## True while streaming through a Meteor that offers no microphone input.
+func host_lacks_microphone() -> bool:
+	if not main.stream_manager or not main.stream_manager.through_meteor():
+		return false
+	return main.stream_manager.meteor_mic_info().is_empty()
+
 func process() -> void:
 	if not is_supported():
 		return
 	var native = _native()
 	var offer: Dictionary = main.stream_manager.meteor_mic_info() if main.stream_manager else {}
+	# Turned on earlier, now streaming through a Meteor that can't take it: say so once (#124).
+	if main.settings.microphone_enabled and main.is_streaming and host_lacks_microphone():
+		if not _told_unavailable:
+			_told_unavailable = true
+			main._log("[METEOR-MIC] This PC's Meteor has no microphone input")
+			main.ui_controller.show_temporary_status("Microphone on, but this PC can't take it (see Meteor's menu)", 3.0)
+	elif not main.is_streaming:
+		_told_unavailable = false
 	var wanted: bool = native != null and main.settings.microphone_enabled and main.is_streaming \
 		and not offer.is_empty() and not _paused and has_permission()
 	if not wanted:
