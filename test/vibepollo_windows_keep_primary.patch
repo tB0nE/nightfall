@@ -1,0 +1,334 @@
+diff --git a/cmake/compile_definitions/windows.cmake b/cmake/compile_definitions/windows.cmake
+index ce51caea..d8f40f6e 100644
+--- a/cmake/compile_definitions/windows.cmake
++++ b/cmake/compile_definitions/windows.cmake
+@@ -216,6 +216,7 @@ set(PLATFORM_TARGET_FILES
+         "${CMAKE_SOURCE_DIR}/src/platform/windows/display_helper_v2/snapshot_file_storage.cpp"
+         "${CMAKE_SOURCE_DIR}/src/platform/windows/display_helper_v2/snapshot_codec.cpp"
+         "${CMAKE_SOURCE_DIR}/src/platform/windows/display_helper_v2/state_machine.cpp"
++        "${CMAKE_SOURCE_DIR}/src/platform/windows/display_helper_v2/desktop_primary_guard.cpp"
+         "${CMAKE_SOURCE_DIR}/src/platform/windows/display_helper_v2/win_display_settings.cpp"
+         "${CMAKE_SOURCE_DIR}/src/platform/windows/display_helper_v2/win_event_pump.cpp"
+         "${CMAKE_SOURCE_DIR}/src/platform/windows/display_helper_v2/win_platform_workarounds.cpp"
+diff --git a/src/platform/windows/display_helper_v2/desktop_primary_guard.cpp b/src/platform/windows/display_helper_v2/desktop_primary_guard.cpp
+new file mode 100644
+index 00000000..13ee062e
+--- /dev/null
++++ b/src/platform/windows/display_helper_v2/desktop_primary_guard.cpp
+@@ -0,0 +1,55 @@
++#include "src/platform/windows/display_helper_v2/desktop_primary_guard.h"
++
++namespace display_helper::v2::primary_guard {
++  desktop_t from_devices(const display_device::EnumeratedDeviceList &devices) {
++    desktop_t desktop;
++    for (const auto &device : devices) {
++      if (!device.m_info || device.m_device_id.empty()) {
++        continue;
++      }
++      desktop.origins[device.m_device_id] = device.m_info->m_origin_point;
++      if (device.m_info->m_primary) {
++        desktop.primary = device.m_device_id;
++      }
++    }
++    return desktop;
++  }
++
++  result_t restore(const desktop_t &before, const ops_t &ops) {
++    result_t result;
++    if (before.primary.empty() || !ops.enumerate) {
++      return result;
++    }
++    auto after = from_devices(ops.enumerate());
++    // Gone: Windows had to pick another primary. Unknown: nothing to compare.
++    if (after.primary.empty() || after.primary == before.primary || !after.origins.contains(before.primary)) {
++      return result;
++    }
++    result.moved = true;
++    result.moved_to = after.primary;
++    if (!ops.set_primary || !ops.set_primary(before.primary)) {
++      return result;
++    }
++    result.primary_restored = true;
++    if (!ops.set_origin) {
++      return result;
++    }
++    // Setting the primary shifts every origin; compare with what is there now.
++    after = from_devices(ops.enumerate());
++    for (const auto &[id, origin] : before.origins) {
++      if (id == before.primary) {
++        continue;
++      }
++      const auto now = after.origins.find(id);
++      if (now == after.origins.end() || (now->second.m_x == origin.m_x && now->second.m_y == origin.m_y)) {
++        continue;
++      }
++      if (ops.set_origin(id, origin)) {
++        ++result.origins_restored;
++      } else {
++        ++result.origins_failed;
++      }
++    }
++    return result;
++  }
++}  // namespace display_helper::v2::primary_guard
+diff --git a/src/platform/windows/display_helper_v2/desktop_primary_guard.h b/src/platform/windows/display_helper_v2/desktop_primary_guard.h
+new file mode 100644
+index 00000000..251cf5fe
+--- /dev/null
++++ b/src/platform/windows/display_helper_v2/desktop_primary_guard.h
+@@ -0,0 +1,37 @@
++#pragma once
++
++#include <display_device/types.h>
++
++#include <functional>
++#include <map>
++#include <string>
++
++namespace display_helper::v2::primary_guard {
++  /// The Windows primary and each active display's origin, before an apply.
++  struct desktop_t {
++    std::string primary;
++    std::map<std::string, display_device::Point> origins;
++  };
++
++  desktop_t from_devices(const display_device::EnumeratedDeviceList &devices);
++
++  struct ops_t {
++    std::function<display_device::EnumeratedDeviceList()> enumerate;
++    std::function<bool(const std::string &)> set_primary;
++    std::function<bool(const std::string &, const display_device::Point &)> set_origin;
++  };
++
++  struct result_t {
++    bool moved = false;  ///< The primary had moved to another display that's still active.
++    std::string moved_to;
++    bool primary_restored = false;
++    int origins_restored = 0;
++    int origins_failed = 0;
++  };
++
++  /// After an apply that wasn't asked to change the primary: when Windows moved
++  /// the primary off a display that is still active (its topology fallback can
++  /// rebuild the desktop from its own database), make that display primary
++  /// again and put the displays that were active before back at their origins.
++  result_t restore(const desktop_t &before, const ops_t &ops);
++}  // namespace display_helper::v2::primary_guard
+diff --git a/src/platform/windows/display_helper_v2/win_display_settings.cpp b/src/platform/windows/display_helper_v2/win_display_settings.cpp
+index 22475b0a..0ca40e7c 100644
+--- a/src/platform/windows/display_helper_v2/win_display_settings.cpp
++++ b/src/platform/windows/display_helper_v2/win_display_settings.cpp
+@@ -1,5 +1,6 @@
+ #include "src/platform/windows/display_helper_borrow_native.h"
+ #include "src/platform/windows/display_helper_v2/enumeration_status.h"
++#include "src/platform/windows/display_helper_v2/desktop_primary_guard.h"
+ #include "src/platform/windows/display_helper_v2/win_display_settings.h"
+ 
+ #include "src/logging.h"
+@@ -116,7 +117,32 @@ namespace display_helper::v2 {
+     std::lock_guard lock(settings_mutex_);
+     display_device::DisplayRecoveryBehaviorGuard recovery_guard(display_device::DisplayRecoveryBehavior::Skip);
+     try {
++      // Only EnsurePrimary and EnsureOnlyDisplay are meant to change the Windows primary.
++      using Prep = SingleDisplayConfiguration::DevicePreparation;
++      const bool keeps_primary = config.m_device_prep != Prep::EnsurePrimary && config.m_device_prep != Prep::EnsureOnlyDisplay;
++      const auto desktop_before = keeps_primary ?
++                                    primary_guard::from_devices(display_device_->enumAvailableDevices(display_device::DeviceEnumerationDetail::Minimal)) :
++                                    primary_guard::desktop_t {};
+       const auto status = map_apply_result(settings_manager_->applySettings(config));
++      if (status == ApplyStatus::Ok && keeps_primary) {
++        const auto restored = primary_guard::restore(desktop_before, {
++          .enumerate = [this]() {
++            return display_device_->enumAvailableDevices(display_device::DeviceEnumerationDetail::Minimal);
++          },
++          .set_primary = [this](const std::string &id) {
++            return display_device_->setAsPrimary(id);
++          },
++          .set_origin = [this](const std::string &id, const display_device::Point &origin) {
++            return display_device_->setDisplayOrigin(id, origin);
++          },
++        });
++        if (restored.moved) {
++          BOOST_LOG(warning) << "Display helper: the apply moved the Windows primary from " << desktop_before.primary
++                             << " to " << restored.moved_to << "; restored=" << restored.primary_restored
++                             << " origins_restored=" << restored.origins_restored
++                             << " origins_failed=" << restored.origins_failed;
++        }
++      }
+       if (status == ApplyStatus::Ok && !config.m_device_id.empty()) {
+         // Keep only state verified from the active desktop after a successful
+         // full transaction. The recovery lane can use this if the request did
+diff --git a/tests/CMakeLists.txt b/tests/CMakeLists.txt
+index 84669ea6..bc3af19d 100644
+--- a/tests/CMakeLists.txt
++++ b/tests/CMakeLists.txt
+@@ -1840,6 +1840,10 @@ if(WIN32)
+             "${SUNSHINE_TEST_REPOSITORY_ROOT}/src/platform/windows/display_helper_v2/snapshot.cpp"
+             "${SUNSHINE_TEST_REPOSITORY_ROOT}/src/platform/windows/display_helper_v2/snapshot_codec.cpp"
+         LINK_LIBRARIES sunshine_test_displaydevice_headers Boost::algorithm nlohmann_json::nlohmann_json)
++    sunshine_register_component(NAME test_component_display_helper_v2_primary_guard TEST_SOURCE unit/test_display_helper_v2_primary_guard.cpp
++        PRODUCT_SOURCES
++            "${SUNSHINE_TEST_REPOSITORY_ROOT}/src/platform/windows/display_helper_v2/desktop_primary_guard.cpp"
++        LINK_LIBRARIES sunshine_test_displaydevice_headers)
+     sunshine_register_component(NAME test_component_display_helper_v2_restore_engine TEST_SOURCE unit/test_display_helper_v2_restore_engine.cpp
+         PRODUCT_SOURCES
+             "${SUNSHINE_TEST_REPOSITORY_ROOT}/src/platform/windows/display_helper_v2/diagnostics.cpp"
+diff --git a/tests/unit/test_display_helper_v2_primary_guard.cpp b/tests/unit/test_display_helper_v2_primary_guard.cpp
+new file mode 100644
+index 00000000..eca5bcf1
+--- /dev/null
++++ b/tests/unit/test_display_helper_v2_primary_guard.cpp
+@@ -0,0 +1,141 @@
++#include "src/platform/windows/display_helper_v2/desktop_primary_guard.h"
++
++#include <gtest/gtest.h>
++
++#include <map>
++#include <string>
++#include <vector>
++
++namespace {
++  using namespace display_helper::v2;
++
++  /// A desktop whose primary sits at (0,0), as Windows keeps it.
++  struct FakeDesktop {
++    std::map<std::string, display_device::Point> origins;
++    std::string primary;
++    bool primary_fails = false;
++    std::string origin_fails;
++    std::vector<std::string> calls;
++
++    display_device::EnumeratedDeviceList devices() const {
++      display_device::EnumeratedDeviceList list;
++      for (const auto &[id, origin] : origins) {
++        display_device::EnumeratedDevice device;
++        device.m_device_id = id;
++        device.m_info = display_device::EnumeratedDevice::Info {};
++        device.m_info->m_origin_point = origin;
++        device.m_info->m_primary = id == primary;
++        list.push_back(device);
++      }
++      display_device::EnumeratedDevice inactive;
++      inactive.m_device_id = "inactive";
++      list.push_back(inactive);
++      return list;
++    }
++
++    primary_guard::ops_t ops() {
++      return {
++        .enumerate = [this]() {
++          return devices();
++        },
++        .set_primary = [this](const std::string &id) {
++          calls.push_back("primary " + id);
++          if (primary_fails) return false;
++          // Windows moves every display so the new primary is at the origin.
++          const auto shift = origins.at(id);
++          for (auto &[_, origin] : origins) {
++            origin = {origin.m_x - shift.m_x, origin.m_y - shift.m_y};
++          }
++          primary = id;
++          return true;
++        },
++        .set_origin = [this](const std::string &id, const display_device::Point &origin) {
++          calls.push_back("origin " + id);
++          if (id == origin_fails) return false;
++          origins[id] = origin;
++          return true;
++        },
++      };
++    }
++  };
++
++  // 2026-12-16: SetDisplayConfig failed while a virtual display arrived; Windows
++  // rebuilt the topology and made the HDR secondary primary.
++  FakeDesktop incident() {
++    FakeDesktop desktop;
++    desktop.origins = {{"hdr", {0, 0}}, {"sdr", {2560, 360}}, {"virtual", {2560, 1440}}};
++    desktop.primary = "hdr";
++    return desktop;
++  }
++
++  const primary_guard::desktop_t user_layout {
++    .primary = "sdr",
++    .origins = {{"hdr", {-2560, 0}}, {"sdr", {0, 0}}},
++  };
++}  // namespace
++
++TEST(DisplayHelperV2PrimaryGuard, RecordsOnlyActiveDisplays) {
++  auto desktop = incident();
++  const auto recorded = primary_guard::from_devices(desktop.devices());
++  EXPECT_EQ(recorded.primary, "hdr");
++  EXPECT_EQ(recorded.origins.size(), 3u);
++  EXPECT_FALSE(recorded.origins.contains("inactive"));
++}
++
++TEST(DisplayHelperV2PrimaryGuard, PutsBackTheUsersPrimaryAndLayout) {
++  auto desktop = incident();
++  const auto result = primary_guard::restore(user_layout, desktop.ops());
++  EXPECT_TRUE(result.moved);
++  EXPECT_EQ(result.moved_to, "hdr");
++  EXPECT_TRUE(result.primary_restored);
++  EXPECT_EQ(desktop.primary, "sdr");
++  EXPECT_EQ(desktop.origins.at("sdr").m_x, 0);
++  EXPECT_EQ(desktop.origins.at("hdr").m_x, -2560);
++  EXPECT_EQ(desktop.origins.at("hdr").m_y, 0);
++  EXPECT_EQ(result.origins_restored, 1);
++  // The new virtual display wasn't in the user's layout; the helper places it.
++  EXPECT_EQ(desktop.calls, (std::vector<std::string> {"primary sdr", "origin hdr"}));
++}
++
++TEST(DisplayHelperV2PrimaryGuard, LeavesAnUnmovedPrimaryAlone) {
++  FakeDesktop desktop;
++  desktop.origins = {{"hdr", {-2560, 0}}, {"sdr", {0, 0}}, {"virtual", {1920, 0}}};
++  desktop.primary = "sdr";
++  const auto result = primary_guard::restore(user_layout, desktop.ops());
++  EXPECT_FALSE(result.moved);
++  EXPECT_TRUE(desktop.calls.empty());
++}
++
++TEST(DisplayHelperV2PrimaryGuard, AcceptsWindowsChoiceWhenThePrimaryIsGone) {
++  FakeDesktop desktop;
++  desktop.origins = {{"hdr", {0, 0}}, {"virtual", {2560, 0}}};
++  desktop.primary = "hdr";
++  const auto result = primary_guard::restore(user_layout, desktop.ops());
++  EXPECT_FALSE(result.moved);
++  EXPECT_TRUE(desktop.calls.empty());
++}
++
++TEST(DisplayHelperV2PrimaryGuard, StopsWhenThePrimaryCannotBeSet) {
++  auto desktop = incident();
++  desktop.primary_fails = true;
++  const auto result = primary_guard::restore(user_layout, desktop.ops());
++  EXPECT_TRUE(result.moved);
++  EXPECT_FALSE(result.primary_restored);
++  EXPECT_EQ(desktop.calls, (std::vector<std::string> {"primary sdr"}));
++}
++
++TEST(DisplayHelperV2PrimaryGuard, CountsAnOriginItCannotRestore) {
++  auto desktop = incident();
++  desktop.origin_fails = "hdr";
++  const auto result = primary_guard::restore(user_layout, desktop.ops());
++  EXPECT_TRUE(result.primary_restored);
++  EXPECT_EQ(result.origins_restored, 0);
++  EXPECT_EQ(result.origins_failed, 1);
++}
++
++TEST(DisplayHelperV2PrimaryGuard, DoesNothingWithoutARecordedPrimary) {
++  auto desktop = incident();
++  const auto result = primary_guard::restore({}, desktop.ops());
++  EXPECT_FALSE(result.moved);
++  EXPECT_TRUE(desktop.calls.empty());
++}
+diff --git a/tools/CMakeLists.txt b/tools/CMakeLists.txt
+index 61aff939..05fb672e 100644
+--- a/tools/CMakeLists.txt
++++ b/tools/CMakeLists.txt
+@@ -137,6 +137,7 @@ add_executable(sunshine_display_helper
+         ${CMAKE_SOURCE_DIR}/src/platform/windows/display_helper_v2/snapshot_codec.cpp
+         ${CMAKE_SOURCE_DIR}/src/platform/windows/display_helper_v2/snapshot_file_storage.cpp
+         ${CMAKE_SOURCE_DIR}/src/platform/windows/display_helper_v2/state_machine.cpp
++        ${CMAKE_SOURCE_DIR}/src/platform/windows/display_helper_v2/desktop_primary_guard.cpp
+         ${CMAKE_SOURCE_DIR}/src/platform/windows/display_helper_v2/win_display_settings.cpp
+         ${CMAKE_SOURCE_DIR}/src/platform/windows/display_helper_v2/win_event_pump.cpp
+         ${CMAKE_SOURCE_DIR}/src/platform/windows/display_helper_v2/win_platform_workarounds.cpp
