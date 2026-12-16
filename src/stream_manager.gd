@@ -401,6 +401,10 @@ func meteor_mic_info() -> Dictionary:
 func meteor_address() -> String:
 	return _meteor_address
 
+## Whether this session streams through Meteor (its probe answered for this launch).
+func through_meteor() -> bool:
+	return not _meteor.is_empty() and not _meteor_address.is_empty()
+
 # The HTTPS port Meteor's proxy listens on for this host (what launch/resume use), or 0.
 func meteor_https_port() -> int:
 	return int(_meteor.get("ports", {}).get("https", 0))

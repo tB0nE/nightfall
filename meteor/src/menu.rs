@@ -438,7 +438,11 @@ impl Sources {
         } else {
             " off"
         };
-        let mic = self.mic.as_ref().map_or_else(|| missing.to_string(), |mic| format!(" {}", mic.status()));
+        let missing = match crate::mic::UNAVAILABLE.get() {
+            Some(why) if cfg!(target_os = "linux") => format!(" off: {why}"),
+            _ => missing.to_string(),
+        };
+        let mic = self.mic.as_ref().map_or_else(|| missing, |mic| format!(" {}", mic.status()));
         let mut out = vec![
             label(format!("Audio: plays on {} · microphone{mic}", output.label().to_lowercase().replace("pc", "PC"))),
             Entry::Choice {

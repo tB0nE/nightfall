@@ -106,6 +106,9 @@ impl Names {
 #[cfg(target_os = "linux")]
 static NAMES: std::sync::OnceLock<Names> = std::sync::OnceLock::new();
 
+/// Why the microphone is off, for Meteor's menu (#124); unset while it works.
+pub static UNAVAILABLE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
 #[cfg(target_os = "linux")]
 fn names() -> &'static Names {
     NAMES.get_or_init(|| Names::for_port(crate::config::DEFAULT_DISCOVERY_PORT + 2))
@@ -157,6 +160,7 @@ impl Mic {
             Ok(device) => device,
             Err(err) => {
                 log::warn!("Microphone passthrough is off: {err}");
+                let _ = UNAVAILABLE.set(err);
                 return None;
             }
         };
@@ -166,6 +170,7 @@ impl Mic {
                 Ok(socket) => socket,
                 Err(err) => {
                 log::warn!("Microphone passthrough is off: can't listen on UDP {port}: {err}");
+                let _ = UNAVAILABLE.set(format!("can't listen on UDP {port}"));
                 return None;
                 }
             },
@@ -641,7 +646,12 @@ fn pactl_load(args: &[&str]) -> Result<String, String> {
         .arg("load-module")
         .args(args)
         .output()
-        .map_err(|err| format!("can't run pactl ({err}); is PipeWire or PulseAudio installed?"))?;
+        .map_err(|err| if err.kind() == std::io::ErrorKind::NotFound {
+            // Some PipeWire desktops ship without it (Zorin OS 18, #124).
+            "pactl isn't installed (it's in the pulseaudio-utils package)".to_string()
+        } else {
+            format!("can't run pactl ({err}); is PipeWire or PulseAudio installed?")
+        })?;
     if !output.status.success() {
         return Err(format!("pactl load-module {} failed: {}", args[0], String::from_utf8_lossy(&output.stderr).trim()));
     }

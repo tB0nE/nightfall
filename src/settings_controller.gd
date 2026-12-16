@@ -1620,6 +1620,12 @@ func toggle_microphone():
 	if not MeteorMicrophone.is_supported():
 		main.ui_controller.show_temporary_status("Microphone unavailable", 2.0)
 		return
+	# A Meteor without a microphone input (on Linux, no pactl) can't take it. Say so rather
+	# than turn it on, and don't put Android's permission dialog over the stream (#124).
+	if main.is_streaming and main.meteor_microphone.host_lacks_microphone():
+		main._log("[METEOR-MIC] This PC's Meteor has no microphone input")
+		main.ui_controller.show_temporary_status("This PC can't take the microphone (see Meteor's menu)", 3.0)
+		return
 	main.meteor_microphone.request_permission(func(granted: bool) -> void:
 		if granted:
 			_set_microphone(true)
