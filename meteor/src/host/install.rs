@@ -30,10 +30,10 @@ pub struct Release {
 pub const RELEASE: Option<Release> = None;
 #[cfg(target_os = "linux")]
 pub const RELEASE: Option<Release> = Some(Release {
-    version: "0.1.0-preview.7",
-    url: "https://github.com/tB0nE/Vibepollo/releases/download/meteor-vibepollo-v0.1.0-preview.7/Meteor-Vibepollo-0.1.0-preview.7-linux-x86_64.tar.zst",
-    size: 31_170_447,
-    sha256: "09e61099ee697e9c85c3e76d3e9925a9f1da4cb88f99e7cc73baa8e14d2e7128",
+    version: "0.1.0-preview.8",
+    url: "https://github.com/tB0nE/Vibepollo/releases/download/meteor-vibepollo-v0.1.0-preview.8/Meteor-Vibepollo-0.1.0-preview.8-linux-x86_64.tar.zst",
+    size: 31_190_133,
+    sha256: "a6e430656e3f2b115d22cd8731d7faec49e2e1114095f0dfa425debda947c4e9",
     binary: "bin/meteor-vibepollo",
 });
 
