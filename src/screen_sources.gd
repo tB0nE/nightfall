@@ -70,6 +70,18 @@ func virtual_refresh(index: int) -> int:
 	if _virtual_sizes_host != main.get("current_host_id"): return 0
 	return virtual_refreshes[index] if index >= 0 and index < virtual_refreshes.size() else 0
 
+## Whether a new stream fps needs the virtual monitors made again. One on Default
+## runs at a multiple of the fps the host had when it made it; resuming keeps that.
+func refresh_follows_stream_fps() -> bool:
+	var layout = main.get("layout")
+	if layout == null or not virtual_refresh_supported(): return false
+	var count := 0
+	for monitor in layout.enabled_monitors():
+		if monitor.hint.get("virtual", false): count += 1
+	for index in count:
+		if virtual_refresh(index) == 0: return true
+	return false
+
 ## Records virtual monitor `index`'s size and refresh. A new monitor (`last`) drops any
 ## entries after it, as the host numbers virtual monitors by count.
 func _store_virtual_mode(index: int, size: Vector2i, hz: int, last: bool) -> void:

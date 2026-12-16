@@ -47,6 +47,20 @@ func _test_monitors_from_layout() -> void:
 	assert(known[1].width == 3440)
 	var last := StartScreen.describe_primary(layout)
 	assert(last.label == "HDMI-1" and not last.virtual and last.width == 3440)
+	# Windows: uncaptured monitors all report the origin; their last known main flag stays.
+	var unplaced := ScreenLayout.new()
+	unplaced.monitors.append(_monitor("m0", "\\\\.\\DISPLAY1", Vector2i.ZERO, Vector2i(2560, 1440)))
+	unplaced.monitors.append(_monitor("m1", "\\\\.\\DISPLAY2", Vector2i.ZERO, Vector2i(1920, 1080)))
+	unplaced.monitors.append(_monitor("v1", "", Vector2i(4480, 0), Vector2i(2560, 1440), true))
+	var before := [{"label": "\\\\.\\DISPLAY1", "primary": false}, {"label": "\\\\.\\DISPLAY2", "primary": true}]
+	known = StartScreen.monitors_from_layout(unplaced, before)
+	assert(known.size() == 2 and not known[0].primary and known[1].primary, str(known))
+	known = StartScreen.monitors_from_layout(unplaced)
+	assert(not known[0].primary and not known[1].primary, "Unknown positions name no main monitor")
+	before[0].primary = true
+	known = StartScreen.monitors_from_layout(unplaced, before)
+	assert(not known[0].primary and not known[1].primary, "Two remembered main monitors are no answer either")
+	assert(StartScreen.main_label(known) == "\\\\.\\DISPLAY1", "The host's first is still the fallback")
 
 func _test_page_text() -> void:
 	var list := Page.choices([])

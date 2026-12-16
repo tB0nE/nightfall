@@ -195,6 +195,22 @@ func _test_virtual_refresh():
  assert(sources.virtual_refresh_supported(), "Before a plan arrives, the PC's last one decides")
  sources.set_start_virtual_size(Vector2i(2560,1440))
  assert(sources.virtual_refreshes == [0])
+ assert(not sources.refresh_follows_stream_fps(), "No virtual monitor streaming")
+ for id in [&"v1", &"v2"]:
+  var monitor := ScreenLayout.MonitorSpec.new()
+  monitor.id = id
+  monitor.hint = {"virtual": true}
+  monitor.enabled = true
+  owner.layout.monitors.append(monitor)
+ sources._store_virtual_mode(0, Vector2i(2560,1440), 240, false)
+ sources._store_virtual_mode(1, Vector2i(1920,1080), 0, true)
+ assert(sources.refresh_follows_stream_fps(), "A Default monitor's rate follows the stream fps")
+ sources._store_virtual_mode(1, Vector2i(1920,1080), 480, false)
+ assert(not sources.refresh_follows_stream_fps(), "Picked rates don't depend on the fps")
+ sources._store_virtual_mode(1, Vector2i(1920,1080), 0, false)
+ owner.layout.virtual_refresh_supported = false
+ owner.settings.host.virtual_refresh_supported = false
+ assert(not sources.refresh_follows_stream_fps(), "Hosts without refresh keep a plain restart")
  var page = preload("res://src/connection_settings_page.gd")
  assert(page.next_monitor_rate(0) == 240 and page.next_monitor_rate(480) == 1000 and page.next_monitor_rate(1000) == 0)
  assert(page.monitor_rate_text(360) == "360 Hz")

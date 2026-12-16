@@ -35,6 +35,11 @@ static func has_label(monitors: Array, label: String) -> bool:
 		if str(monitor.get("label", "")) == label: return true
 	return false
 
+## Whether `previous` named this monitor as the one main monitor.
+static func _was_main(previous: Array, label: String) -> bool:
+	var mains := previous.filter(func(m): return m is Dictionary and bool(m.get("primary", false)))
+	return mains.size() == 1 and str(mains[0].get("label", "")) == label
+
 static func main_label(monitors: Array) -> String:
 	for monitor in monitors:
 		if monitor.get("primary", false): return str(monitor.get("label", ""))
@@ -44,20 +49,27 @@ static func main_label(monitors: Array) -> String:
 ## visit to Connection Settings. The PC's main monitor is the one at the
 ## desktop's origin (the stream's primary can be another). Empty when the
 ## manifest lists none.
-static func monitors_from_layout(layout: ScreenLayout) -> Array:
+##
+## A Windows host gives monitors it isn't capturing no position, so several
+## can sit at the origin. Then each keeps what `previous` (the last known
+## monitors) said, matched by label, and none is called main without it.
+static func monitors_from_layout(layout: ScreenLayout, previous: Array = []) -> Array:
 	var found: Array[ScreenLayout.MonitorSpec] = []
 	for monitor in layout.monitors:
 		if monitor.hint.get("virtual", false) or monitor.label.is_empty() or not monitor.capturable: continue
 		found.append(monitor)
 	found.sort_custom(func(a, b): return a.desktop_rect.position.x < b.desktop_rect.position.x \
-		or (a.desktop_rect.position.x == b.desktop_rect.position.x and a.desktop_rect.position.y < b.desktop_rect.position.y))
-	var at_origin := false
+		or (a.desktop_rect.position.x == b.desktop_rect.position.x and (a.desktop_rect.position.y < b.desktop_rect.position.y \
+		or (a.desktop_rect.position.y == b.desktop_rect.position.y and a.label < b.label))))
+	var at_origin := 0
 	for monitor in found:
-		at_origin = at_origin or monitor.desktop_rect.position == Vector2i.ZERO
+		if monitor.desktop_rect.position == Vector2i.ZERO: at_origin += 1
 	var monitors := []
 	for monitor in found:
 		var size: Vector2i = monitor.desktop_rect.size if monitor.desktop_rect.size != Vector2i.ZERO else monitor.frame_rect.size
-		var main_monitor := monitor.desktop_rect.position == Vector2i.ZERO if at_origin else monitor == found[0]
+		var main_monitor := monitor == found[0]
+		if at_origin == 1: main_monitor = monitor.desktop_rect.position == Vector2i.ZERO
+		elif at_origin > 1: main_monitor = _was_main(previous, monitor.label)
 		monitors.append({"label": monitor.label, "width": size.x, "height": size.y, "primary": main_monitor})
 	return monitors
 

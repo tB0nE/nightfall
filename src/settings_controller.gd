@@ -2152,6 +2152,9 @@ func set_stream_fps(value: int):
 	main.settings.host.stream_fps = value
 	_save_setting(main._ui_fps_btn, "%d" % main.settings.host.stream_fps)
 	if main.is_streaming:
+		# A resume would keep a Default virtual monitor at the old fps's rate.
+		var sources = main.get("screen_sources")
+		if sources != null and sources.refresh_follows_stream_fps(): _monitor_relaunch_required = true
 		_schedule_stream_restart()
 	else:
 		_schedule_display_refresh()

@@ -362,7 +362,7 @@ func _apply_start_screen() -> void:
 
 ## Keeps the PC's monitors and this stream's primary for Connection Settings.
 func _remember_monitors(layout: ScreenLayout) -> void:
-	var monitors := StartScreen.monitors_from_layout(layout)
+	var monitors := StartScreen.monitors_from_layout(layout, main.settings.host.known_monitors)
 	if not monitors.is_empty(): main.settings.host.known_monitors = monitors
 	var primary := StartScreen.describe_primary(layout)
 	if not primary.is_empty(): main.settings.host.last_primary = primary
