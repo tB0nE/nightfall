@@ -142,7 +142,6 @@ pub(crate) async fn runtime_adapter_with_status(
         || (bitrate_mbps != 0 && !(8..=1000).contains(&bitrate_mbps)) || !matches!(codec.as_str(),"h264" | "h265") {
         return Err(io::Error::other("unsupported managed XR profile"));
     }
-    let _ = hand_joints; // Linux hands come with the Monado devices (pcvr-hand-tracking.md, stage C).
     let cache = root.join(".build-cache/meteor-xr");
     if let Some(generation)=launch_intent.as_ref() {
         if generation.len()!=32 || !generation.bytes().all(|c|c.is_ascii_hexdigit()) {return Err(io::Error::other("invalid launch intent"))}
@@ -206,6 +205,10 @@ pub(crate) async fn runtime_adapter_with_status(
     ] {
         command.env(key, value);
     }
+    // The Touch controllers also report the headset's hand joints, so xrizer
+    // builds the game's finger skeleton (pcvr-hand-tracking.md, stage C). Only
+    // when the headset said it sends them: an older one drops NFXK requests.
+    if hand_joints {command.env("NIGHTFALL_XR_HAND_JOINTS","1");}
     // Explicit host-local DEV override only. Never take an executable or args
     // from the headset/control protocol. Missing means the validated demo.
     if let Some(generation)=launch_intent.as_ref() {command.env("NIGHTFALL_XR_LAUNCH_INTENT",generation);}

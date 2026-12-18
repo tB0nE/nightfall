@@ -229,6 +229,10 @@ def run_isolated(root: Path, out: Path, runtime: Path, transport):
         env["METEOR_XR_HAPTICS"]="1"
     if controllers:
         env["METEOR_XR_CONTROLLERS"]="1"; env["SIMULATED_LEFT"]=controller_profile; env["SIMULATED_RIGHT"]=controller_profile
+    env.pop("METEOR_XR_HAND_JOINTS",None)
+    if os.environ.get("NIGHTFALL_XR_HAND_JOINTS")=="1":
+        if not touch_inputs: raise ValueError("Hand joints require extended Touch inputs")
+        env["METEOR_XR_HAND_JOINTS"]="1"
     if hello_xr:
         env["METEOR_XR_HELLO_DIAGNOSTIC"]="1"
     if raster_scene:

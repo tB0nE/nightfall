@@ -6,6 +6,7 @@ mkdir -p /out/capture-source
 cp -a --remove-destination /source/. /out/capture-source/
 patch --batch -d /out/capture-source -p1 < /tests/monado_capture_hook.patch
 patch --batch --fuzz=0 -d /out/capture-source -p1 < /tests/monado_controller_hook.patch
+patch --batch --fuzz=0 -d /out/capture-source -p1 < /tests/monado_hand_tracking.patch
 patch --batch --fuzz=0 -d /out/capture-source -p1 < /tests/monado_session_events.patch
 patch --batch --fuzz=0 -d /out/capture-source -p1 < /tests/monado_layer_policy.patch
 patch --batch --fuzz=0 -d /out/capture-source -p1 < /tests/monado_vaapi_extensions.patch

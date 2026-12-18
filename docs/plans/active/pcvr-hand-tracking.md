@@ -127,4 +127,21 @@ it does with WiVRn.
   skeleton inputs, the hand's orientation in VRChat (the bone conversion
   follows the reference drivers but is untried here), and that Nightfall's own
   hand pointer still works.
-- Stage C (Linux) not started.
+- 2026-12-18: stage A tried in VRChat on Linux: hands move and pinch clicks,
+  but fingers only take a few poses (xrizer's estimate from buttons).
+- 2026-12-18: stage C built, not yet tried in a headset:
+  - `test/monado_hand_tracking.patch` with `test/monado_hand_dispatch.h`: with
+    `METEOR_XR_HAND_JOINTS`, the simulated Touch controllers get the
+    unobstructed and conforming hand-tracking inputs, answer
+    `get_hand_tracking` from the bridge's `meteor_tracking_hand_v1` (wrist as
+    the hand pose, joints relative to it, as WiVRn does), and take the hand
+    roles, so Monado offers `XR_EXT_hand_tracking` and xrizer builds the
+    skeleton from the joints. Without joints the hand is inactive and xrizer
+    keeps its estimate.
+  - Meteor sets `NIGHTFALL_XR_HAND_JOINTS` for the Linux runtime when the
+    headset offered joints; `run_monado_nvenc_spike.py` turns it into
+    `METEOR_XR_HAND_JOINTS`.
+  - `test/run_monado_hand_dispatch_test.sh` tests the conversion against the
+    pinned Monado's math (in the XR build image).
+  - The XR runtime bundle needs rebuilding (`build_meteor_xr_bundle.sh`) and
+    reinstalling (`nightfall-meteor --install-xr-runtime`).

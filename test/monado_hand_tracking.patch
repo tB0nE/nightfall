@@ -1,0 +1,94 @@
+diff --git a/src/xrt/drivers/simulated/simulated_controller.c b/src/xrt/drivers/simulated/simulated_controller.c
+index 8c82c11..d5777e1 100644
+--- a/src/xrt/drivers/simulated/simulated_controller.c
++++ b/src/xrt/drivers/simulated/simulated_controller.c
+@@ -27,6 +27,7 @@
+ #include <stdio.h>
+ #include <assert.h>
+ #include "/tests/monado_controller_dispatch.h"
++#include "/tests/monado_hand_dispatch.h"
+ 
+ 
+ /*
+@@ -39,6 +40,7 @@ struct simulated_device
+ {
+ 	struct xrt_device base;
+ 	struct meteor_controller_bridge meteor;
++	struct meteor_hand_bridge meteor_hand;
+ 
+ 	struct xrt_pose center;
+ 
+@@ -92,6 +94,17 @@ meteor_device_set_output(struct xrt_device *xdev, enum xrt_output_name name, con
+ 	return XRT_SUCCESS;
+ }
+ 
++static xrt_result_t
++meteor_device_get_hand_tracking(struct xrt_device *xdev,
++                                enum xrt_input_name name,
++                                int64_t desired_timestamp_ns,
++                                struct xrt_hand_joint_set *out_value,
++                                int64_t *out_timestamp_ns)
++{
++	return meteor_hand_get(&simulated_device(xdev)->meteor_hand, name, desired_timestamp_ns, out_value,
++	                       out_timestamp_ns);
++}
++
+ static void
+ simulated_device_destroy(struct xrt_device *xdev)
+ {
+@@ -110,7 +123,10 @@ simulated_device_update_inputs(struct xrt_device *xdev)
+ {
+ 	struct simulated_device *sd = simulated_device(xdev);
+ 
+-	if (meteor_controller_update(&sd->meteor, xdev)) return XRT_SUCCESS;
++	if (meteor_controller_update(&sd->meteor, xdev)) {
++		meteor_hand_keep_inputs(&sd->meteor_hand, xdev);
++		return XRT_SUCCESS;
++	}
+ 	uint64_t now = os_monotonic_get_ns();
+ 
+ 	// TODO refactor those loops into one
+@@ -368,7 +384,9 @@ simulated_create_controller(enum xrt_device_name name,
+ 	}
+ 
+ 	// Allocate.
+-	struct simulated_device *sd = U_DEVICE_ALLOCATE(struct simulated_device, flags, input_count, output_count);
++	const bool meteor_hands = meteor_hand_wanted(name);
++	struct simulated_device *sd =
++	    U_DEVICE_ALLOCATE(struct simulated_device, flags, input_count + (meteor_hands ? 2 : 0), output_count);
+ 	if (!meteor_controller_initialize(&sd->meteor, name, type)) {
+ 		fprintf(stderr,"METEOR_CONTROLLER_FAILED initialization\n");
+ 		u_device_free(&sd->base); return NULL;
+@@ -397,6 +415,12 @@ simulated_create_controller(enum xrt_device_name name,
+ 		sd->base.outputs[i].name = outputs[i];
+ 	}
+ 
++	if (meteor_hands && meteor_hand_initialize(&sd->meteor_hand, &sd->meteor, &sd->base, type, input_count)) {
++		sd->base.supported.hand_tracking = true;
++		sd->base.get_hand_tracking = meteor_device_get_hand_tracking;
++		fprintf(stderr, "METEOR_HAND_JOINTS hand=%u\n", sd->meteor_hand.hand);
++	}
++
+ 	sd->center = *center;
+ 	sd->active = true;
+ 
+diff --git a/src/xrt/targets/common/target_builder_simulated.c b/src/xrt/targets/common/target_builder_simulated.c
+index 0707e2f..9c86b87 100644
+--- a/src/xrt/targets/common/target_builder_simulated.c
++++ b/src/xrt/targets/common/target_builder_simulated.c
+@@ -135,6 +135,15 @@ simulated_open_system_impl(struct xrt_builder *xb,
+ 	tbo->head = head;
+ 	tbo->left = left;
+ 	tbo->right = right;
++	// Meteor: controllers carrying the headset's hand joints also track the hands.
++	if (left != NULL && left->supported.hand_tracking) {
++		tbo->hand_tracking.unobstructed.left = left;
++		tbo->hand_tracking.conforming.left = left;
++	}
++	if (right != NULL && right->supported.hand_tracking) {
++		tbo->hand_tracking.unobstructed.right = right;
++		tbo->hand_tracking.conforming.right = right;
++	}
+ 
+ 	return XRT_SUCCESS;
+ }
