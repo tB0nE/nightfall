@@ -53,7 +53,7 @@ private:
     bool failed_=true;
     bool sending() const {return kind_==Kind::HeadsetTracking || kind_==Kind::VideoFeedback || kind_==Kind::AttachVideo || kind_==Kind::AttachTracking;}
     size_t bound() const {switch(kind_) {case Kind::Video:return 152+8*1024*1024;
-        case Kind::HeadsetTracking:return 192;case Kind::HostTracking:return 32;case Kind::VideoFeedback:return 20;
+        case Kind::HeadsetTracking:return 1504; /* NFXK hand joints, the largest reply (pcvr_meteor_hands.h) */case Kind::HostTracking:return 32;case Kind::VideoFeedback:return 20;
         case Kind::AttachVideo:case Kind::AttachTracking:return 32;}return 0;}
     static uint64_t get(const uint8_t *p,unsigned n) {uint64_t v=0;for(unsigned i=0;i<n;++i)v|=uint64_t(p[i])<<(i*8);return v;}
     static void put(uint8_t *p,uint64_t value,unsigned n) {for(unsigned i=0;i<n;++i)p[i]=uint8_t(value>>(i*8));}
