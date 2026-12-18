@@ -24,7 +24,7 @@ final class BrowserNavigation {
     // Web Apps on the home page: {name, address}. Each is the service's own
     // website; none needs DRM, so AI 3D works on all of them.
     static final String[][] WEB_APPS = {
-        {"YouTube", "https://www.youtube.com/tv"},
+        {"YouTube", "https://www.youtube.com/"},
         {"Plex", "https://app.plex.tv/desktop/"},
         {"Xbox Cloud Gaming", "https://www.xbox.com/play"},
         {"GeForce NOW", "https://play.geforcenow.com/"},
@@ -32,19 +32,36 @@ final class BrowserNavigation {
     };
     private BrowserNavigation() {}
 
-    /** The user agent a page at `value` needs, or null for the WebView default. */
-    static String userAgent(String value) {
+    /**
+     * The user agent a page at `value` needs, or null for the WebView default
+     * (`defaultAgent`). YouTube gets a desktop one: with Android's it serves
+     * its mobile site, which is hard to use with a pointer on a big screen.
+     * Its TV interface (/tv) gets a TV one.
+     */
+    static String userAgent(String value, String defaultAgent) {
         if (value == null) return null;
         try {
             URI uri = new URI(value);
             String host = uri.getHost(), path = uri.getPath();
             if (host == null || path == null) return null;
             host = host.toLowerCase(java.util.Locale.ROOT);
-            boolean youtube = host.equals("youtube.com") || host.equals("www.youtube.com");
-            return youtube && (path.equals("/tv") || path.startsWith("/tv/")) ? YOUTUBE_TV_AGENT : null;
+            if (!host.equals("youtube.com") && !host.endsWith(".youtube.com")) return null;
+            if (path.equals("/tv") || path.startsWith("/tv/")) return YOUTUBE_TV_AGENT;
+            return desktopAgent(defaultAgent);
         } catch (URISyntaxException e) {
             return null;
         }
+    }
+
+    /**
+     * The WebView's own user agent as desktop Chrome on Linux: same engine
+     * version, without Android's platform, the WebView marker and "Mobile".
+     */
+    static String desktopAgent(String defaultAgent) {
+        if (defaultAgent == null || defaultAgent.isEmpty()) return null;
+        String agent = defaultAgent.replaceFirst("\\([^)]*\\)", "(X11; Linux x86_64)")
+                .replace(" Version/4.0", "").replace(" Mobile", "");
+        return agent.equals(defaultAgent) ? null : agent;
     }
 
     /** The DRM streaming service `value` belongs to, or null. */
