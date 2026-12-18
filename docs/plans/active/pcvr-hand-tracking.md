@@ -145,3 +145,10 @@ it does with WiVRn.
     pinned Monado's math (in the XR build image).
   - The XR runtime bundle needs rebuilding (`build_meteor_xr_bundle.sh`) and
     reinstalling (`nightfall-meteor --install-xr-runtime`).
+- 2026-12-18: first try of stage C hung VRChat's start: the headset's
+  tracking channel (`meteor_xr_data.h`) sealed replies only up to 192 bytes,
+  so the first 1504-byte NFXK reply failed and the headset dropped tracking
+  (a stage B bug too). Fixed, with `meteor_xr_data_bound_test.cpp`.
+  Left for later: when tracking fails at start, `simulated_hmd_create`
+  returns NULL and `simulated_open_system_impl` dereferences it, so
+  monado-service crashes and the game waits instead of failing quickly.
