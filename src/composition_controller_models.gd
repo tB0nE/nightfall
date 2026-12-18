@@ -33,10 +33,22 @@ const FAR := 4.0
 const MODEL_LOCAL := Transform3D(Basis(Vector3.UP, PI), Vector3.ZERO)
 
 var _eyes: Array = []  # [{layer, viewport, camera}] for views 0 and 1
+## Light on the models. Together they used to reach about 1.45x the texture on
+## surfaces facing the light, which clipped and looked washed out next to the
+## stream; about two thirds of that keeps them solid but less bright.
+const AMBIENT_ENERGY := 0.38
+const LIGHT_ENERGY := 0.6
+var _env: Environment
+var _light: DirectionalLight3D
 var _models := {}  # side -> {root: Node3D, materials: Array, center: Vector3, alpha: float}
 var _world: World3D
 var _active := false
 var _enabled := false
+
+## Scales the models' light (1 = the default), for tuning by eye in the headset.
+func set_brightness(scale: float) -> void:
+	if _env: _env.ambient_light_energy = AMBIENT_ENERGY * scale
+	if _light: _light.light_energy = LIGHT_ENERGY * scale
 
 func is_set_up() -> bool:
 	return not _eyes.is_empty()
@@ -47,10 +59,11 @@ func setup(scene_root: Node, xr_origin: Node3D) -> void:
 		return
 	_world = World3D.new()
 	var env := Environment.new()
+	_env = env
 	env.background_mode = Environment.BG_CLEAR_COLOR
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(1, 1, 1)
-	env.ambient_light_energy = 0.55
+	env.ambient_light_energy = AMBIENT_ENERGY
 	_world.environment = env
 	for view in 2:
 		var viewport := SubViewport.new()
@@ -83,7 +96,8 @@ func setup(scene_root: Node, xr_origin: Node3D) -> void:
 		_eyes.append({"layer": layer, "viewport": viewport, "camera": camera})
 	# The light lives in the first viewport's tree but lights the shared world.
 	var light := DirectionalLight3D.new()
-	light.light_energy = 0.9
+	_light = light
+	light.light_energy = LIGHT_ENERGY
 	light.rotation = Vector3(deg_to_rad(-50.0), deg_to_rad(30.0), 0.0)
 	_eyes[0].viewport.add_child(light)
 	for side in [&"left", &"right"]:
