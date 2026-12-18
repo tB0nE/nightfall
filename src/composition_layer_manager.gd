@@ -657,9 +657,9 @@ func setup_stats_overlay():
 	stats_label.name = "StatsText"
 	stats_label.position = Vector2(10, 8)
 	stats_label.size = Vector2(748, 496)
-	stats_label.add_theme_font_size_override("font_size", 22)
+	stats_label.add_theme_font_size_override("font_size", STATS_FONT_SIZE)
 	stats_label.add_theme_color_override("font_color", Color.WHITE)
-	stats_label.add_theme_constant_override("line_spacing", 2)
+	stats_label.add_theme_constant_override("line_spacing", STATS_LINE_SPACING)
 	var mono = SystemFont.new()
 	mono.font_names = PackedStringArray(["monospace"])
 	stats_label.add_theme_font_override("font", mono)
@@ -754,8 +754,26 @@ func _sync_screen_overlay() -> void:
 func update_stats_text(value: String):
 	if stats_label:
 		stats_label.text = value
+		stats_label.add_theme_font_size_override("font_size", stats_font_size(stats_label.get_theme_font("font"), value, stats_label.size))
 		if stats_visible or screen_message_visible or main.settings.performance_overlay_enabled:
 			stats_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+const STATS_FONT_SIZE := 22
+const STATS_MIN_FONT_SIZE := 15
+const STATS_LINE_SPACING := 2
+
+## The largest font size, up to STATS_FONT_SIZE, at which every line fits the panel:
+## with AI 3D's depth lines the text is too tall and too wide at full size.
+static func stats_font_size(font: Font, text: String, area: Vector2) -> int:
+	var lines := text.split("\n")
+	for size in range(STATS_FONT_SIZE, STATS_MIN_FONT_SIZE - 1, -1):
+		var height := lines.size() * (font.get_height(size) + STATS_LINE_SPACING)
+		var width := 0.0
+		for line in lines:
+			width = maxf(width, font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x)
+		if height <= area.y and width <= area.x:
+			return size
+	return STATS_MIN_FONT_SIZE
 
 func update_stats_transform():
 	_layout_stats_rects()
