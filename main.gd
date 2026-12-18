@@ -3,6 +3,7 @@ extends Node3D
 var settings: AppSettings = AppSettings.new()
 var screen_image_options: ScreenImageOptions
 var workspace_stability: WorkspaceStability
+var workspace_follow: WorkspaceFollow
 var _ui_crop_btn: Button
 var _ui_host_background_btn: Button
 var _ui_key_btn: Button
@@ -1671,6 +1672,7 @@ func _sync_stream_wifi_lock(phase: int) -> void:
 func _init_modules():
 	screen_image_options = ScreenImageOptions.new(self)
 	workspace_stability = WorkspaceStability.new(self)
+	workspace_follow = WorkspaceFollow.new(self)
 	stream_manager = StreamManager.new(self)
 	xr_interaction = XRInteraction.new(self)
 	input_handler = InputHandler.new(self)
@@ -2602,6 +2604,8 @@ func _process(delta):
 		pcvr_test.process(0.0)
 		return
 	xr_interaction.handle_scroll()
+	# Pinned: the workspace follows the viewer before its layers are updated.
+	if workspace_follow: workspace_follow.process(delta)
 	# Without OpenXR (--nf-no-xr, desktop testing) there are no composition
 	# layers to update.
 	if comp:

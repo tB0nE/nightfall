@@ -10,7 +10,8 @@ const ACTION_MIC: StringName = &"mic"
 const ACTION_AI_3D: StringName = &"ai_3d"
 
 const ACTIONS: Array[StringName] = [ACTION_SBS, ACTION_PAD, ACTION_MENU, ACTION_KEYBOARD, ACTION_MIC, ACTION_AI_3D, ACTION_PIN]
-# Three each side of the grab bar, plus a contextual PCVR pin on the left.
+# Three each side of the grab bar, plus a pin on the left while streaming: the PC VR
+# desktop pin in a game, otherwise the screens follow the viewer (WorkspaceFollow).
 const VISIBLE_ACTIONS: Array[StringName] = [ACTION_PIN, ACTION_MIC, ACTION_PAD, ACTION_KEYBOARD, ACTION_SBS, ACTION_AI_3D, ACTION_MENU]
 const ICONS := {
 	ACTION_PIN: preload("res://src/assets/screen_shortcuts/pin.svg"),
@@ -284,14 +285,25 @@ func set_hover(action: StringName) -> void:
 
 func action_available(action: StringName) -> bool:
 	if action != ACTION_PIN: return true
+	return _pcvr_pin_available() or _follow_pin_available()
+
+## The PC VR pin: keep the desktop over the game.
+func _pcvr_pin_available() -> bool:
 	var handover = main.get("pcvr_handover")
 	return handover != null and handover.state == PCVRWorkspaceHandover.State.ACTIVE and handover.desktop_visible
+
+## The desktop pin: the screens follow the viewer as they walk (WorkspaceFollow).
+func _follow_pin_available() -> bool:
+	var handover = main.get("pcvr_handover")
+	if handover != null and handover.state != PCVRWorkspaceHandover.State.IDLE: return false
+	return main.get("workspace_follow") != null and main.is_streaming
 
 func invoke(action: StringName) -> void:
 	if not action_available(action): return
 	match action:
 		ACTION_PIN:
-			main.pcvr_handover.toggle_desktop_pin()
+			if _pcvr_pin_available(): main.pcvr_handover.toggle_desktop_pin()
+			else: main.workspace_follow.toggle()
 		ACTION_SBS:
 			# The grab-bar icon is a quick on/off switch. The menu control still
 			# cycles Stretch/Crop when the user wants to choose a mode.
@@ -398,7 +410,8 @@ func log_hit(screen: VRScreen, action: StringName, world_hit: Vector3) -> void:
 func _is_active(action: StringName) -> bool:
 	match action:
 		ACTION_PIN:
-			return action_available(action) and main.pcvr_handover.desktop_pinned
+			if _pcvr_pin_available(): return main.pcvr_handover.desktop_pinned
+			return _follow_pin_available() and main.workspace_follow.pinned
 		ACTION_SBS:
 			return main.settings.host.sbs_mode > 0
 		ACTION_PAD:

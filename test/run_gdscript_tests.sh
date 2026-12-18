@@ -28,6 +28,7 @@ tests=(
 	"test/test_last_server.gd"
 	"test/test_reach_limit.gd"
 	"test/test_stats_font_size.gd"
+	"test/test_workspace_follow.gd"
 	"test/test_pcvr_hand_joints_offer.gd"
 	"test/test_virtual_surround_math.gd"
 	"test/test_server_picker.gd"
