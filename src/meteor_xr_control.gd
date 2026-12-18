@@ -544,7 +544,8 @@ func _offer_authenticated(config: ConfigFile, token: int) -> void:
 	if video_settings.resolution_percent > 0 and (recommended.x <= 0 or recommended.y <= 0):
 		_fail("Headset OpenXR resolution is not ready")
 		return
-	var dimensions := video_settings.effective_eye_dimensions(eye_size, recommended, encoder_max_frame())
+	var selected_codec := preferred_codec(quest3) if video_settings.codec_choice == -1 else VideoEncodingOptions.wire_name(video_settings.effective_codec_choice())
+	var dimensions := video_settings.session_eye_dimensions(eye_size, recommended, encoder_max_frame(), selected_codec, hz)
 	eye_size = dimensions.x
 	var eye_height := dimensions.y
 	_long_run = bool(config.get_value("host", "long_run", false))
@@ -553,7 +554,6 @@ func _offer_authenticated(config: ConfigFile, token: int) -> void:
 	if hz not in [20, 60, 72] or not PCVRVideoSettings.valid_eye_size(eye_size) or not PCVRVideoSettings.valid_eye_size(eye_height) or (_long_run and hz not in [60, 72]):
 		_fail("Unsupported developer XR rate or eye size")
 		return
-	var selected_codec := preferred_codec(quest3) if video_settings.codec_choice == -1 else VideoEncodingOptions.wire_name(video_settings.effective_codec_choice())
 	var supported_codecs: Variant = encoder_capabilities.get("codecs", ["h264", "h265"])
 	if selected_codec not in ["h264", "h265"] or (supported_codecs is Array and not supported_codecs.is_empty() and selected_codec not in supported_codecs):
 		_fail("Selected XR codec is unavailable on this host")
@@ -563,6 +563,7 @@ func _offer_authenticated(config: ConfigFile, token: int) -> void:
 	if configured.get("state", "") != "idle" or configured.get("reason") != null:
 		_fail("Host rejected PCVR video configuration; update Meteor")
 		return
+	owner._log("[PCVR] " + PCVRVideoSettings.decoder_report(selected_codec, Vector2i(eye_size, eye_height), hz))
 	owner._log("[PCVR] Offer %dx%d per eye, %d%%, centre-priority encoding=%s" % [eye_size, eye_height, video_settings.resolution_percent, effective_foveation(video_settings.foveated_encoding)])
 	var offer := await _request({"type": "offer_long" if _long_run else "offer", "width": eye_size, "height": eye_height, "hz": hz}, token)
 	if token != _generation: return

@@ -432,6 +432,51 @@ public class GodotApp extends GodotActivity {
 		return android.os.Build.DEVICE;
 	}
 
+	// Whether a hardware decoder for this MIME type declares it can decode frames this
+	// size at this rate: 1 yes, 0 no, -1 unknown (no hardware decoder, or the query
+	// failed). PC VR uses it to keep stereo frames within the decoder's throughput.
+	public static int videoDecodeSupported(String mime, int width, int height, double fps) {
+		try {
+			boolean found = false;
+			for (android.media.MediaCodecInfo info : new android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
+				if (info.isEncoder() || !info.isHardwareAccelerated()) continue;
+				for (String type : info.getSupportedTypes()) {
+					if (!type.equalsIgnoreCase(mime)) continue;
+					android.media.MediaCodecInfo.VideoCapabilities video = info.getCapabilitiesForType(type).getVideoCapabilities();
+					if (video == null) continue;
+					found = true;
+					if (video.areSizeAndRateSupported(width, height, fps)) return 1;
+				}
+			}
+			return found ? 0 : -1;
+		} catch (Exception e) {
+			Log.w("Nightfall", "videoDecodeSupported failed: " + e);
+			return -1;
+		}
+	}
+
+	// The hardware decoders for this MIME type and their largest frames, for the PC VR
+	// diagnostics: "c2.qti.avc.decoder 4096x2176; ...", or "none".
+	public static String videoDecoderSummary(String mime) {
+		StringBuilder summary = new StringBuilder();
+		try {
+			for (android.media.MediaCodecInfo info : new android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
+				if (info.isEncoder() || !info.isHardwareAccelerated()) continue;
+				for (String type : info.getSupportedTypes()) {
+					if (!type.equalsIgnoreCase(mime)) continue;
+					android.media.MediaCodecInfo.VideoCapabilities video = info.getCapabilitiesForType(type).getVideoCapabilities();
+					if (video == null) continue;
+					if (summary.length() > 0) summary.append("; ");
+					summary.append(info.getName()).append(' ').append(video.getSupportedWidths().getUpper())
+						.append('x').append(video.getSupportedHeights().getUpper());
+				}
+			}
+		} catch (Exception e) {
+			return "query failed: " + e;
+		}
+		return summary.length() > 0 ? summary.toString() : "none";
+	}
+
 	// One-off diagnostic for the H.264/HEVC hardware decoder dimension limits on this
 	// device - queried directly from the platform instead of inferred from trial and error.
 	public static String getCodecCapabilitiesInfo() {
