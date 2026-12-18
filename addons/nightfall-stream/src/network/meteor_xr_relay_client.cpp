@@ -231,6 +231,8 @@ void MeteorXrRelayClient::run(bool video) {
           response = 112;
         else if (!memcmp(plain.data(), "NFXJ", 4))
           response = 192;
+        else if (!memcmp(plain.data(), "NFXK", 4))
+          response = 1504; // Hand joints (pcvr_meteor_hands.h).
         else if (!memcmp(plain.data(), "NFXC", 4) ||
                  !memcmp(plain.data(), "NFXH", 4))
           response = 32;

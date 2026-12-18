@@ -5,6 +5,8 @@ use std::io::{self, Cursor};
 
 pub const HEADER: usize = 24;
 pub const MAX_VIDEO: usize = crate::xr_wire::HEADER_LEN + crate::xr_wire::MAX_PAYLOAD;
+/// NFXK: both hands' 26 joints (extensions/nightfall-xr/include/pcvr_meteor_hands.h).
+pub(crate) const HAND_JOINTS_SIZE: usize = 32 + 2 * (8 + 26 * 7 * 4);
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(u8)]
 pub enum Kind {
@@ -19,7 +21,7 @@ impl Kind {
     fn bound(self) -> usize {
         match self {
             Self::Video => MAX_VIDEO,
-            Self::HeadsetTracking => 192,
+            Self::HeadsetTracking => HAND_JOINTS_SIZE,
             Self::HostTracking => 32,
             Self::VideoFeedback => 20,
             Self::AttachVideo | Self::AttachTracking => 32,
@@ -186,12 +188,13 @@ pub(crate) fn validate_payload(
                 | (Some(b"NFXT"), 64)
                 | (Some(b"NFXO"), 112)
                 | (Some(b"NFXJ"), 192)
+                | (Some(b"NFXK"), HAND_JOINTS_SIZE)
         ),
         Kind::HostTracking => {
             bytes.len() == 32
                 && matches!(
                     bytes.get(..4),
-                    Some(b"NFXC" | b"NFXP" | b"NFXO" | b"NFXJ" | b"NFXH" | b"NFXQ")
+                    Some(b"NFXC" | b"NFXP" | b"NFXO" | b"NFXJ" | b"NFXK" | b"NFXH" | b"NFXQ")
                 )
         }
         Kind::VideoFeedback => matches!(
@@ -258,6 +261,23 @@ mod tests {
         )
     }
     #[test]
+    fn hand_joints_payload() {
+        assert_eq!(HAND_JOINTS_SIZE, 1504);
+        let mut hands = vec![0; HAND_JOINTS_SIZE];
+        hands[..4].copy_from_slice(b"NFXK");
+        hands[4] = 1;
+        hands[6..8].copy_from_slice(&(HAND_JOINTS_SIZE as u16).to_le_bytes());
+        assert!(validate_payload(Kind::HeadsetTracking, &hands, &mut Default::default()).is_ok());
+        let (mut tx, mut rx) = (channel(Kind::HeadsetTracking, 1), channel(Kind::HeadsetTracking, 1));
+        assert_eq!(open(&mut rx, tx.seal(&hands).unwrap()).unwrap(), hands);
+        assert!(validate_payload(Kind::HeadsetTracking, &hands[..192], &mut Default::default()).is_err());
+        let mut request = vec![0; 32];
+        request[..4].copy_from_slice(b"NFXK");
+        request[4] = 1;
+        request[6] = 32;
+        assert!(validate_payload(Kind::HostTracking, &request, &mut Default::default()).is_ok());
+    }
+    #[test]
     fn tracking_roundtrip_replay_and_poison() {
         let (mut tx, mut rx) = (
             channel(Kind::HeadsetTracking, 1),
@@ -289,7 +309,7 @@ mod tests {
                 .payload_length(&header)
                 .is_err()
         );
-        assert!(tx.seal(&vec![0; 193]).is_err());
+        assert!(tx.seal(&vec![0; HAND_JOINTS_SIZE + 1]).is_err());
     }
     #[test]
     fn malformed_authenticated_payload_rejected() {

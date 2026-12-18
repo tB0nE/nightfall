@@ -66,7 +66,7 @@ void MeteorTrackingEndpoint::run(uint16_t port) {
         }
         if (peer < 0) break;
         setsockopt(peer, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
-        uint64_t sequence = 0, last_ns = 0, input_sequence=0, last_input_ns=0;
+        uint64_t sequence = 0, last_ns = 0, input_sequence=0, last_input_ns=0, hand_sequence=0, last_hand_ns=0;
         uint64_t haptic_sequence=0;
         while (!stopping.load()) {
             std::array<uint8_t,32> request{};
@@ -123,6 +123,22 @@ void MeteorTrackingEndpoint::run(uint16_t port) {
                 auto packet=MeteorControllerWire::encode(sample.controllers,!std::memcmp(request.data(),"NFXJ",4));
                 if(!io(peer,packet.data(),packet.size(),true,deadline)) break;
                 last_input_ns=sample.controllers.client_ns;
+            } else if (!std::memcmp(request.data(),"NFXK",4)) {
+                // Hand joints, asked for only by a PC that the headset told it can send them.
+                MeteorTrackingSample sample;
+                while(!stopping.load() && now_ns()<deadline) {
+                    { std::lock_guard<std::mutex> lock(mutex); sample=latest; }
+                    uint64_t now=now_ns();
+                    if(sample.epoch && sample.hands.epoch==sample.epoch &&
+                        sample.hands.client_ns>last_hand_ns && sample.hands.client_ns<=now &&
+                        now-sample.hands.client_ns<=250000000 && MeteorHandWire::valid(sample.hands)) break;
+                    sample.epoch=0; std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                }
+                if(!sample.epoch || hand_sequence==UINT64_MAX) break;
+                sample.hands.sequence=hand_sequence++;
+                auto packet=MeteorHandWire::encode(sample.hands);
+                if(!io(peer,packet.data(),packet.size(),true,deadline)) break;
+                last_hand_ns=sample.hands.client_ns;
             } else if (!std::memcmp(request.data(),"NFXP",4)) {
                 MeteorTrackingSample sample;
                 while (!stopping.load() && now_ns() < deadline) {

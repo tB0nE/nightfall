@@ -39,7 +39,7 @@ pub enum Request {
     Status {},
     PendingLaunch {},
     ClaimLaunch { generation:String },
-    ConfigureVideo { bitrate_mbps: u32, #[serde(default)] codec: Option<String>, #[serde(default)] foveated_encoding:bool },
+    ConfigureVideo { bitrate_mbps: u32, #[serde(default)] codec: Option<String>, #[serde(default)] foveated_encoding:bool, #[serde(default)] hand_joints:bool },
     SetFoveation {session:String, enabled:bool},
     SetBitrate { session:String, bitrate_mbps:u32 },
 }
@@ -68,6 +68,10 @@ pub struct Reply {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub foveation: Option<crate::xr_foveation::Status>,
     pub bitrate: Option<crate::xr_bitrate::Status>,
+    /// Takes `hand_joints` in configure_video. Older Meteors refuse unknown
+    /// fields, so the headset only sends it after seeing this.
+    #[serde(default)]
+    pub hand_joints: bool,
 }
 
 struct Session {
@@ -78,6 +82,8 @@ struct Session {
     eye_size: u32,
     eye_height: u32,
     foveated_encoding: bool,
+    /// The headset sends hand joints (NFXK) when asked.
+    hand_joints: bool,
     long_run: bool,
     bitrate_mbps: u32,
     codec: String,
@@ -92,6 +98,7 @@ struct Negotiation {
     codec: String,
     launch_intent: Option<String>,
     foveated_encoding: bool,
+    hand_joints: bool,
     library_available:bool,
     /// Refuse XR offers: the host serves this connection for the host background only.
     no_offers: bool,
@@ -120,6 +127,7 @@ impl Negotiation {
             pending_launch: None,
             foveation: None,
             bitrate: None,
+            hand_joints: true,
         }
     }
     fn apply(&mut self, request: Request) -> io::Result<Reply> {
@@ -138,7 +146,7 @@ impl Negotiation {
             Request::Status {} => {}
             Request::SetBitrate {..} | Request::SetFoveation {..} => return Ok(self.reply(Some("runtime_not_active"))),
             Request::PendingLaunch {} | Request::ClaimLaunch {..} => return Ok(self.reply(Some("launch_watch_unavailable"))),
-            Request::ConfigureVideo { bitrate_mbps, codec, foveated_encoding } => {
+            Request::ConfigureVideo { bitrate_mbps, codec, foveated_encoding, hand_joints } => {
                 if self.session.is_some() { return Ok(self.reply(Some("busy"))); }
                 if bitrate_mbps != 0 && !(8..=1000).contains(&bitrate_mbps) {
                     return Ok(self.reply(Some("unsupported_bitrate")));
@@ -148,6 +156,7 @@ impl Negotiation {
                 self.bitrate_mbps = bitrate_mbps;
                 self.codec = codec;
                 self.foveated_encoding = foveated_encoding && self.encoder.as_ref().is_none_or(|caps|caps.foveated_encoding);
+                self.hand_joints = hand_joints;
             }
             // A control-only host (macOS: no XR runtime) serves the host background, not XR.
             Request::Offer { .. } | Request::OfferLong { .. } if self.no_offers => return Ok(self.reply(Some("xr_unsupported_on_host"))),
@@ -174,6 +183,7 @@ impl Negotiation {
                     eye_size: width,
                     eye_height: height,
                     foveated_encoding: self.foveated_encoding,
+                    hand_joints: self.hand_joints,
                     long_run,
                     bitrate_mbps: self.bitrate_mbps,
                     codec: if self.codec.is_empty() { "h264".into() } else { self.codec.clone() },
@@ -388,6 +398,7 @@ async fn connection_supervised(
             pending_launch: None,
             foveation: None,
             bitrate: None,
+            hand_joints: true,
         };
         return tokio::time::timeout(IO_TIMEOUT, respond(&mut stream, &mut send, &busy))
             .await
@@ -513,7 +524,7 @@ async fn connection_supervised(
             );
             #[cfg(any(target_os = "linux", windows))]
             if let Some(root) = runtime_root.clone() {
-                relay.as_mut().unwrap().start_runtime_supervised(root, session.hz, session.eye_size, session.eye_height, session.long_run, session.bitrate_mbps, session.codec.clone(), session.foveated_encoding, session.launch_intent.clone(), _runtime_tasks.as_ref());
+                relay.as_mut().unwrap().start_runtime_supervised(root, session.hz, session.eye_size, session.eye_height, session.long_run, session.bitrate_mbps, session.codec.clone(), session.foveated_encoding, session.hand_joints, session.launch_intent.clone(), _runtime_tasks.as_ref());
             }
         }
         reply.open_library=runtime_root.as_ref().is_some_and(|root|crate::xr_library::take_open(root));
@@ -944,12 +955,12 @@ mod tests {
     #[test]
     fn video_bitrate_is_bounded_and_frozen_for_session() {
         let mut state = Negotiation::default();
-        assert_eq!(state.apply(Request::ConfigureVideo {bitrate_mbps: 1001, codec: None, foveated_encoding:false}).unwrap().reason.as_deref(), Some("unsupported_bitrate"));
+        assert_eq!(state.apply(Request::ConfigureVideo {bitrate_mbps: 1001, codec: None, foveated_encoding:false,hand_joints:false}).unwrap().reason.as_deref(), Some("unsupported_bitrate"));
         assert_eq!(state.bitrate_mbps, 0);
-        assert!(state.apply(Request::ConfigureVideo {bitrate_mbps: 80, codec: Some("h265".into()), foveated_encoding:false}).unwrap().reason.is_none());
+        assert!(state.apply(Request::ConfigureVideo {bitrate_mbps: 80, codec: Some("h265".into()), foveated_encoding:false,hand_joints:false}).unwrap().reason.is_none());
         state.apply(Request::OfferLong {width:1024,height:1024,hz:60}).unwrap();
         assert_eq!(state.session.as_ref().unwrap().bitrate_mbps, 80);
-        assert_eq!(state.apply(Request::ConfigureVideo {bitrate_mbps:32, codec: None, foveated_encoding:false}).unwrap().reason.as_deref(), Some("busy"));
+        assert_eq!(state.apply(Request::ConfigureVideo {bitrate_mbps:32, codec: None, foveated_encoding:false,hand_joints:false}).unwrap().reason.as_deref(), Some("busy"));
         assert_eq!(state.session.as_ref().unwrap().bitrate_mbps, 80);
         assert!(serde_json::from_str::<Request>(r#"{"type":"configure_video","bitrate_mbps":-1}"#).is_err());
     }
@@ -973,7 +984,7 @@ mod tests {
     fn unsupported_encoder_masks_foveation_without_rejecting_stream() {
         let mut state=Negotiation::default();
         state.encoder=Some(crate::xr_encoder::Capabilities{backend:"vaapi".into(),foveated_encoding:false,live_bitrate:false,codecs:vec!["h264".into(),"h265".into()],max_frame:None,error:None});
-        let reply=state.apply(Request::ConfigureVideo{bitrate_mbps:32,codec:Some("h264".into()),foveated_encoding:true}).unwrap();
+        let reply=state.apply(Request::ConfigureVideo{bitrate_mbps:32,codec:Some("h264".into()),foveated_encoding:true,hand_joints:false}).unwrap();
         assert!(reply.reason.is_none());assert!(!reply.encoder.unwrap().foveated_encoding);
         state.apply(Request::Offer{width:512,height:512,hz:20}).unwrap();
         assert!(!state.session.unwrap().foveated_encoding);
@@ -1000,20 +1011,36 @@ mod tests {
         let old:Request=serde_json::from_str(r#"{"type":"configure_video","bitrate_mbps":80,"codec":"h265"}"#).unwrap();
         assert!(matches!(old,Request::ConfigureVideo {foveated_encoding:false,..}));
         let mut state=Negotiation::default();
-        state.apply(Request::ConfigureVideo {bitrate_mbps:80,codec:Some("h265".into()),foveated_encoding:true}).unwrap();
+        state.apply(Request::ConfigureVideo {bitrate_mbps:80,codec:Some("h265".into()),foveated_encoding:true,hand_joints:false}).unwrap();
         assert_eq!(state.apply(Request::OfferLong {width:2064,height:2208,hz:72}).unwrap().state,"awaiting_acceptance");
         let session=state.session.as_ref().unwrap();
         assert_eq!((session.eye_size,session.eye_height,session.foveated_encoding),(2064,2208,true));
-        assert_eq!(state.apply(Request::ConfigureVideo {bitrate_mbps:80,codec:None,foveated_encoding:false}).unwrap().reason.as_deref(),Some("busy"));
+        assert_eq!(state.apply(Request::ConfigureVideo {bitrate_mbps:80,codec:None,foveated_encoding:false,hand_joints:false}).unwrap().reason.as_deref(),Some("busy"));
         assert!(state.session.unwrap().foveated_encoding);
+    }
+
+    #[test]
+    fn hand_joints_only_when_the_headset_offers_them() {
+        // An older headset doesn't say, and is never asked for hand joints.
+        let old:Request=serde_json::from_str(r#"{"type":"configure_video","bitrate_mbps":80}"#).unwrap();
+        assert!(matches!(old,Request::ConfigureVideo {hand_joints:false,..}));
+        let new:Request=serde_json::from_str(r#"{"type":"configure_video","bitrate_mbps":80,"hand_joints":true}"#).unwrap();
+        let mut state=Negotiation::default();
+        state.apply(new).unwrap();
+        assert_eq!(state.apply(Request::OfferLong {width:2064,height:2208,hz:72}).unwrap().state,"awaiting_acceptance");
+        assert!(state.session.as_ref().unwrap().hand_joints);
+        let mut older=Negotiation::default();
+        older.apply(old).unwrap();
+        older.apply(Request::OfferLong {width:2064,height:2208,hz:72}).unwrap();
+        assert!(!older.session.unwrap().hand_joints);
     }
 
     #[test]
     fn quest3_hevc_2k_72_session_profile() {
         let mut state=Negotiation::default();
-        assert_eq!(state.apply(Request::ConfigureVideo {bitrate_mbps:32,codec:Some("av1".into()),foveated_encoding:false}).unwrap().reason.as_deref(),Some("unsupported_codec"));
+        assert_eq!(state.apply(Request::ConfigureVideo {bitrate_mbps:32,codec:Some("av1".into()),foveated_encoding:false,hand_joints:false}).unwrap().reason.as_deref(),Some("unsupported_codec"));
         assert_eq!(state.bitrate_mbps,0);
-        state.apply(Request::ConfigureVideo {bitrate_mbps:80,codec:Some("h265".into()),foveated_encoding:false}).unwrap();
+        state.apply(Request::ConfigureVideo {bitrate_mbps:80,codec:Some("h265".into()),foveated_encoding:false,hand_joints:false}).unwrap();
         let offer=state.apply(Request::OfferLong {width:2048,height:2048,hz:72}).unwrap();
         assert_eq!(offer.state,"awaiting_acceptance");
         let profile=state.session.as_ref().unwrap();

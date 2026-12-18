@@ -47,6 +47,8 @@ class TrackingEndpointTests(unittest.TestCase):
             ctypes.POINTER(ctypes.c_float),ctypes.POINTER(ctypes.c_float),ctypes.POINTER(ctypes.c_uint32),
             ctypes.POINTER(ctypes.c_uint32),ctypes.POINTER(ctypes.c_uint64)]
         cls.library.meteor_tracking_haptic_v1.argtypes=[ctypes.c_uint,ctypes.c_float,ctypes.c_int64]
+        cls.library.meteor_tracking_hand_v1.argtypes=[ctypes.c_uint,ctypes.c_int64,ctypes.POINTER(ctypes.c_float),
+            ctypes.POINTER(ctypes.c_uint32),ctypes.POINTER(ctypes.c_uint64)]
 
     @classmethod
     def tearDownClass(cls):
@@ -212,6 +214,35 @@ class TrackingEndpointTests(unittest.TestCase):
                     poses,values,ctypes.byref(buttons),ctypes.byref(flags),ctypes.byref(stamp)),0)
                 self.assertEqual(list(values),[0,0,0,0]); self.assertEqual(buttons.value,0)
                 self.assertEqual(flags.value,0); self.assertEqual(stamp.value,0)
+            finally:
+                self.library.meteor_tracking_stop_v1(context)
+        self.assertEqual(self.child.wait(timeout=3),0)
+
+    def test_hand_joints(self):
+        with patch.dict(os.environ,{"METEOR_XR_CONTROLLERS":"1","METEOR_XR_TOUCH_INPUTS":"1","METEOR_XR_HAND_JOINTS":"1"}):
+            context=self.library.meteor_tracking_start_v1(str(self.port).encode())
+            self.assertTrue(context)
+            try:
+                joints=(ctypes.c_float*182)(); flags=ctypes.c_uint32(); stamp=ctypes.c_uint64()
+                self.assertEqual(self.library.meteor_tracking_hand_v1(0,time.monotonic_ns(),joints,ctypes.byref(flags),ctypes.byref(stamp)),1)
+                self.assertEqual(flags.value,1); self.assertTrue(stamp.value)
+                self.assertAlmostEqual(joints[25*7],.25,places=5); self.assertEqual(joints[25*7+1],1)
+                self.assertEqual(self.library.meteor_tracking_hand_v1(1,time.monotonic_ns(),joints,ctypes.byref(flags),ctypes.byref(stamp)),1)
+                self.assertEqual(flags.value,0); self.assertEqual(joints[0],0); self.assertEqual(joints[6],1)
+                self.assertEqual(self.library.meteor_tracking_hand_v1(2,time.monotonic_ns(),joints,ctypes.byref(flags),ctypes.byref(stamp)),0)
+            finally:
+                self.library.meteor_tracking_stop_v1(context)
+        self.assertEqual(self.child.wait(timeout=3),0)
+
+    def test_hand_joints_not_requested_without_the_flag(self):
+        # An older headset drops the connection on NFXK, so the bridge only asks when told.
+        with patch.dict(os.environ,{"METEOR_XR_CONTROLLERS":"1","METEOR_XR_TOUCH_INPUTS":"1"}):
+            os.environ.pop("METEOR_XR_HAND_JOINTS",None)
+            context=self.library.meteor_tracking_start_v1(str(self.port).encode())
+            self.assertTrue(context)
+            try:
+                joints=(ctypes.c_float*182)(); flags=ctypes.c_uint32(); stamp=ctypes.c_uint64()
+                self.assertEqual(self.library.meteor_tracking_hand_v1(0,time.monotonic_ns(),joints,ctypes.byref(flags),ctypes.byref(stamp)),0)
             finally:
                 self.library.meteor_tracking_stop_v1(context)
         self.assertEqual(self.child.wait(timeout=3),0)

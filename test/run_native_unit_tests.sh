@@ -58,6 +58,18 @@ echo "Building pcvr_meteor_wire_test"
   -I"$PROJECT_ROOT/extensions/nightfall-xr/include" \
   -o "$BUILD_ROOT/pcvr_meteor_wire_test"
 "$BUILD_ROOT/pcvr_meteor_wire_test"
+echo "Building pcvr_meteor_hands_test"
+"$CXX" -std=c++17 -Wall -Wextra -Werror \
+  "$PROJECT_ROOT/test/pcvr_meteor_hands_test.cpp" \
+  -I"$PROJECT_ROOT/extensions/nightfall-xr/include" \
+  -o "$BUILD_ROOT/pcvr_meteor_hands_test"
+"$BUILD_ROOT/pcvr_meteor_hands_test"
+echo "Building hand_skeleton_test"
+"$CXX" -std=c++17 -Wall -Wextra -Werror \
+  "$PROJECT_ROOT/test/steamvr-driver/hand_skeleton_test.cpp" \
+  -I"$PROJECT_ROOT/extensions/nightfall-xr/include" \
+  -o "$BUILD_ROOT/hand_skeleton_test"
+"$BUILD_ROOT/hand_skeleton_test"
 echo "Building pcvr_meteor_tracking_test"
 "$CXX" -std=c++17 -Wall -Wextra -Werror \
   "$PROJECT_ROOT/test/pcvr_meteor_tracking_test.cpp" \

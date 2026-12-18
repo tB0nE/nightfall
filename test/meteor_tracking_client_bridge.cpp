@@ -40,6 +40,8 @@ struct Client {
     MeteorHeadsetOptics optics;
     MeteorControllerSample controllers;
     uint64_t controller_ns=0;
+    MeteorHandSample hands;
+    uint64_t hand_ns=0;
     uint64_t mapped_ns=0;
     std::array<MeteorHaptic,2> haptics{};
     std::array<bool,2> haptic_pending{};
@@ -89,6 +91,9 @@ struct Client {
     void run() {
         const bool input_enabled=std::getenv("METEOR_XR_CONTROLLERS")!=nullptr;
         const bool full_input=std::getenv("METEOR_XR_TOUCH_INPUTS")!=nullptr;
+        // Meteor sets this only when the headset said it can send hand joints;
+        // an older headset's endpoint would drop the connection on NFXK.
+        const bool hands_enabled=input_enabled && std::getenv("METEOR_XR_HAND_JOINTS")!=nullptr;
         MeteorClockMapping clock;
         for(int i=0;i<8;++i) {
             auto h=request("NFXC"); uint64_t h0=now_ns(); meteor_xr_put(h.data()+8,h0,8);
@@ -111,6 +116,7 @@ struct Client {
         }
         MeteorTrackingWire wire;
         MeteorControllerWire input_wire(full_input);
+        MeteorHandWire hand_wire;
         uint32_t haptic_sequence=0;
         while(!stop.load()) {
             auto h=request("NFXP"); std::array<uint8_t,64> packet{};
@@ -128,10 +134,18 @@ struct Client {
                     !input_wire.accept(packet_input,input) || input.epoch!=incoming.epoch || !clock.to_host(input.client_ns,input_ns)) break;
                 uint64_t now=now_ns(); if((input_ns>now ? input_ns-now : now-input_ns)>250000000+clock.uncertainty_ns()) break;
             }
+            MeteorHandSample hand_input; uint64_t hand_input_ns=0;
+            if(hands_enabled) {
+                auto request_hands=request("NFXK"); std::array<uint8_t,MeteorHandWire::size> packet_hands{};
+                if(!io(request_hands.data(),request_hands.size(),true,deadline) || !io(packet_hands.data(),packet_hands.size(),false,deadline) ||
+                    !hand_wire.accept(packet_hands,hand_input) || hand_input.epoch!=incoming.epoch || !clock.to_host(hand_input.client_ns,hand_input_ns)) break;
+                uint64_t now=now_ns(); if((hand_input_ns>now ? hand_input_ns-now : now-hand_input_ns)>250000000+clock.uncertainty_ns()) break;
+            }
             {
                 std::lock_guard<std::mutex> lock(mutex);
                 sample=incoming; mapped_ns=mapped;
                 controllers=input; controller_ns=input_ns;
+                hands=hand_input; hand_ns=hand_input_ns;
             }
             if(!ready.exchange(true)) std::fprintf(stderr,"METEOR_TRACKING_READY epoch=%llu; client tracking space adopted as virtual floor origin (updated Quest client: STAGE); latest-only/no prediction\n",(unsigned long long)incoming.epoch);
             for(unsigned hand=0;hand<2;++hand) {
@@ -267,6 +281,23 @@ extern "C" int meteor_tracking_controller_v1(unsigned hand,int64_t at_ns,float p
     float all[4]{}; uint32_t buttons=0;
     int result=meteor_tracking_controller_v2(hand,at_ns,poses,all,&buttons,flags,stamp);
     values[0]=all[0]; values[1]=all[1]; return result;
+}
+// One hand's 26 joints (pcvr_meteor_hands.h order), position xyz and
+// orientation xyzw each, in the floor-relative space the head uses. Flags bit 0
+// means the joints are valid, bit 1 that they're estimated from a controller.
+extern "C" int meteor_tracking_hand_v1(unsigned hand,int64_t at_ns,float joints[METEOR_HAND_JOINTS*7],uint32_t *flags,uint64_t *stamp) {
+    if(hand>1 || at_ns<=0 || !joints || !flags || !stamp) return 0;
+    *flags=0; *stamp=0;
+    std::lock_guard<std::mutex> active_lock(active_mutex);
+    Client *c=active_client;
+    if(!c || c->failed.load()) return 0;
+    std::lock_guard<std::mutex> lock(c->mutex);
+    uint64_t now=now_ns(),query=uint64_t(at_ns),sample=c->hand_ns;
+    if(!sample || (sample>now ? sample-now : now-sample)>250000000 ||
+        (query>sample ? query-sample : sample-query)>250000000) return 0;
+    const auto &input=c->hands.hands[hand];
+    std::memcpy(joints,input.joints.data(),METEOR_HAND_JOINTS*7*sizeof(float));
+    *flags=input.flags; *stamp=sample; return 1;
 }
 extern "C" int meteor_tracking_optics_v1(void *context,float eyes[22]) {
     auto *c=static_cast<Client *>(context);
