@@ -70,6 +70,14 @@ echo "Building hand_skeleton_test"
   -I"$PROJECT_ROOT/extensions/nightfall-xr/include" \
   -o "$BUILD_ROOT/hand_skeleton_test"
 "$BUILD_ROOT/hand_skeleton_test"
+echo "Building meteor_xr_data_bound_test"
+"$CXX" -std=c++17 -Wall -Wextra -Werror \
+  "$PROJECT_ROOT/test/meteor_xr_data_bound_test.cpp" \
+  "$PROJECT_ROOT/addons/nightfall-stream/src/network/meteor_cipher.cpp" \
+  -I"$PROJECT_ROOT/addons/nightfall-stream/src" \
+  -I"$PROJECT_ROOT/extensions/nightfall-xr/include" \
+  -lcrypto -o "$BUILD_ROOT/meteor_xr_data_bound_test"
+"$BUILD_ROOT/meteor_xr_data_bound_test"
 echo "Building virtual_surround_test"
 "$CXX" -std=c++17 -Wall -Wextra -Werror \
   "$PROJECT_ROOT/test/virtual_surround_test.cpp" \
