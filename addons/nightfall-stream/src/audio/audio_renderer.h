@@ -5,6 +5,7 @@
 #include <godot_cpp/variant/packed_float32_array.hpp>
 #include "opus_decoder.h"
 #include "platform_audio.h"
+#include "virtual_surround.h"
 #include <memory>
 #include <atomic>
 
@@ -28,6 +29,9 @@ public:
     void decode_and_play_sample(const char *sample_data, int sample_length);
     void play_local_pcm(const float *data, size_t frames);
     void set_muted(bool muted);
+    // The screen's direction from the head (radians, positive right), so 5.1/7.1
+    // speakers stay at the screen as the head turns.
+    void set_screen_azimuth(float radians);
     bool is_muted() const;
     void set_volume_boost_db(float db);
     float get_volume_boost_db() const;
@@ -43,7 +47,6 @@ protected:
     static void _bind_methods();
 
 private:
-    void _downmix_to_stereo(const float *multi, float *stereo);
     void _apply_volume_boost(float *samples, int count) const;
     void _record_audio(const float *decoded, int decoded_channels, const float *output, int output_channels, int frames, bool written);
 
@@ -72,6 +75,8 @@ private:
     std::atomic<float> volume_boost_db_{0.0f};
     std::atomic<float> volume_gain_{1.0f};
     std::atomic<int> android_output_{0};
+    // 5.1/7.1 streams play as speakers around the screen (virtual_surround.h).
+    nightfall::VirtualSurround surround_;
     double decoded_energy_[2] = {}, output_energy_[2] = {};
     float decoded_peak_[2] = {}, output_peak_[2] = {};
     uint64_t diagnostic_frames_ = 0, diagnostic_failures_ = 0;

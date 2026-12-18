@@ -278,5 +278,8 @@
 	"Already use Sunshine, Apollo or another Moonlight-compatible host? Nightfall works with it too.": "Уже используете Sunshine, Apollo или другой хост, совместимый с Moonlight? Nightfall работает и с ним.",
 	"Find My PC": "Найти мой ПК",
 	"Balanced Pacing": "Плавное видео",
-	"Smooths frame delivery with extra delay.": "Плавное видео с дополнительной задержкой."
+	"Smooths frame delivery with extra delay.": "Плавное видео с дополнительной задержкой.",
+	"Audio": "Звук",
+	"Surround": "Объёмный звук",
+	"Hear 5.1 or 7.1 sound as speakers around the screen; reconnects.": "Звук 5.1 или 7.1 как колонки вокруг экрана; переподключается."
 }

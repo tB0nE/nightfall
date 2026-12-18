@@ -278,5 +278,8 @@
 	"Already use Sunshine, Apollo or another Moonlight-compatible host? Nightfall works with it too.": "已经在用 Sunshine、Apollo 或其他兼容 Moonlight 的主机？Nightfall 也能配合使用。",
 	"Find My PC": "查找我的电脑",
 	"Balanced Pacing": "平滑视频",
-	"Smooths frame delivery with extra delay.": "同步视频，稍微增加延迟。"
+	"Smooths frame delivery with extra delay.": "同步视频，稍微增加延迟。",
+	"Audio": "音频",
+	"Surround": "环绕声",
+	"Hear 5.1 or 7.1 sound as speakers around the screen; reconnects.": "将 5.1 或 7.1 声音作为屏幕周围的扬声器播放；会重新连接。"
 }

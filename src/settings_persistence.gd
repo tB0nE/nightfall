@@ -8,6 +8,9 @@ const BRIGHTNESS_VALUES: Array = [-20, -10, 0, 10, 20]
 const PICTURE_SCALE_VALUES: Array = [50, 75, 100, 125, 150]
 # The renderer allows up to +24 dB; a soft limiter keeps loud passages from clipping.
 const AUDIO_BOOST_VALUES: Array = [0, 3, 6, 9, 12, 15, 18, 21, 24]
+## Stereo, 5.1, 7.1.
+const SURROUND_CHANNELS: Array = [2, 6, 8]
+const SURROUND_LABELS: Array = ["Off", "5.1", "7.1"]
 
 static func write_app(config: ConfigFile, settings: AppSettings) -> void:
 	config.set_value("stream", "balanced_pacing", settings.balanced_pacing)
@@ -52,6 +55,7 @@ static func write_app(config: ConfigFile, settings: AppSettings) -> void:
 	config.set_value("stream", "quick_start", settings.quick_start_enabled)
 	config.set_value("stream", "audio_boost_db", settings.audio_boost_db)
 	config.set_value("stream", "android_audio_output", settings.android_audio_output)
+	config.set_value("stream", "surround_channels", settings.surround_channels)
 	config.set_value("stream", "microphone", settings.microphone_enabled)
 	config.set_value("stream", "idle_timeout_min", settings.idle_timeout_min)
 	config.set_value("local_capture", "restore_token", settings.pipewire_restore_token)
@@ -174,6 +178,8 @@ static func read_app(
 		"stream", "audio_boost_db", AppSettings.DEFAULT_AUDIO_BOOST_DB)
 	settings.audio_boost_db = clampi(int(settings.audio_boost_db), 0, 24)
 	settings.android_audio_output = clampi(int(config.get_value("stream", "android_audio_output", 0)), 0, 1)
+	settings.surround_channels = int(config.get_value("stream", "surround_channels", 2))
+	if settings.surround_channels not in SURROUND_CHANNELS: settings.surround_channels = 2
 	settings.microphone_enabled = config.get_value(
 		"stream", "microphone", AppSettings.DEFAULT_MICROPHONE_ENABLED) == true
 	settings.idle_timeout_min = config.get_value(

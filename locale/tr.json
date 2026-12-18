@@ -278,5 +278,8 @@
 	"Already use Sunshine, Apollo or another Moonlight-compatible host? Nightfall works with it too.": "Zaten Sunshine, Apollo veya Moonlight uyumlu başka bir sunucu mu kullanıyorsun? Nightfall onunla da çalışır.",
 	"Find My PC": "Bilgisayarımı bul",
 	"Balanced Pacing": "Akıcı video",
-	"Smooths frame delivery with extra delay.": "Ek gecikme karşılığında daha akıcı video."
+	"Smooths frame delivery with extra delay.": "Ek gecikme karşılığında daha akıcı video.",
+	"Audio": "Ses",
+	"Surround": "Surround",
+	"Hear 5.1 or 7.1 sound as speakers around the screen; reconnects.": "5.1 veya 7.1 sesi ekranın çevresindeki hoparlörler gibi duyun; yeniden bağlanır."
 }

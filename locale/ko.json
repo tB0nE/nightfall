@@ -278,5 +278,8 @@
 	"Already use Sunshine, Apollo or another Moonlight-compatible host? Nightfall works with it too.": "이미 Sunshine, Apollo 또는 다른 Moonlight 호환 호스트를 사용 중인가요? Nightfall은 그것과도 작동합니다.",
 	"Find My PC": "내 PC 찾기",
 	"Balanced Pacing": "부드러운 영상",
-	"Smooths frame delivery with extra delay.": "영상을 동기화하고 약간 지연합니다."
+	"Smooths frame delivery with extra delay.": "영상을 동기화하고 약간 지연합니다.",
+	"Audio": "오디오",
+	"Surround": "서라운드",
+	"Hear 5.1 or 7.1 sound as speakers around the screen; reconnects.": "5.1 또는 7.1 사운드를 화면 주위의 스피커처럼 들려줍니다. 다시 연결합니다."
 }

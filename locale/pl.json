@@ -278,5 +278,8 @@
 	"Already use Sunshine, Apollo or another Moonlight-compatible host? Nightfall works with it too.": "Używasz już Sunshine, Apollo lub innego hosta zgodnego z Moonlight? Nightfall działa też z nim.",
 	"Find My PC": "Znajdź mój komputer",
 	"Balanced Pacing": "Płynne wideo",
-	"Smooths frame delivery with extra delay.": "Płynniejsze wideo kosztem dodatkowego opóźnienia."
+	"Smooths frame delivery with extra delay.": "Płynniejsze wideo kosztem dodatkowego opóźnienia.",
+	"Audio": "Dźwięk",
+	"Surround": "Dźwięk przestrzenny",
+	"Hear 5.1 or 7.1 sound as speakers around the screen; reconnects.": "Dźwięk 5.1 lub 7.1 jako głośniki wokół ekranu; łączy ponownie."
 }

@@ -278,5 +278,8 @@
 	"Already use Sunshine, Apollo or another Moonlight-compatible host? Nightfall works with it too.": "Använder du redan Sunshine, Apollo eller en annan Moonlight-kompatibel värd? Nightfall fungerar med den också.",
 	"Find My PC": "Hitta min dator",
 	"Balanced Pacing": "Jämn video",
-	"Smooths frame delivery with extra delay.": "Jämnare video med extra fördröjning."
+	"Smooths frame delivery with extra delay.": "Jämnare video med extra fördröjning.",
+	"Audio": "Ljud",
+	"Surround": "Surround",
+	"Hear 5.1 or 7.1 sound as speakers around the screen; reconnects.": "Hör 5.1- eller 7.1-ljud som högtalare runt skärmen; ansluter igen."
 }

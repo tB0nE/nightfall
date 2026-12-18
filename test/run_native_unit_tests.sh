@@ -58,6 +58,12 @@ echo "Building pcvr_meteor_wire_test"
   -I"$PROJECT_ROOT/extensions/nightfall-xr/include" \
   -o "$BUILD_ROOT/pcvr_meteor_wire_test"
 "$BUILD_ROOT/pcvr_meteor_wire_test"
+echo "Building virtual_surround_test"
+"$CXX" -std=c++17 -Wall -Wextra -Werror \
+  "$PROJECT_ROOT/test/virtual_surround_test.cpp" \
+  -I"$PROJECT_ROOT/addons/nightfall-stream/src" \
+  -o "$BUILD_ROOT/virtual_surround_test"
+"$BUILD_ROOT/virtual_surround_test"
 echo "Building pcvr_meteor_tracking_test"
 "$CXX" -std=c++17 -Wall -Wextra -Werror \
   "$PROJECT_ROOT/test/pcvr_meteor_tracking_test.cpp" \

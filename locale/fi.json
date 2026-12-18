@@ -278,5 +278,8 @@
 	"Already use Sunshine, Apollo or another Moonlight-compatible host? Nightfall works with it too.": "Käytätkö jo Sunshinea, Apolloa tai muuta Moonlight-yhteensopivaa isäntää? Nightfall toimii myös sen kanssa.",
 	"Find My PC": "Etsi tietokoneeni",
 	"Balanced Pacing": "Tasainen video",
-	"Smooths frame delivery with extra delay.": "Tasaisempi video pienellä lisäviiveellä."
+	"Smooths frame delivery with extra delay.": "Tasaisempi video pienellä lisäviiveellä.",
+	"Audio": "Ääni",
+	"Surround": "Tilaääni",
+	"Hear 5.1 or 7.1 sound as speakers around the screen; reconnects.": "Kuule 5.1- tai 7.1-ääni kaiuttimina näytön ympärillä; yhdistää uudelleen."
 }

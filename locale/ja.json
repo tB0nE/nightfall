@@ -278,5 +278,8 @@
 	"Already use Sunshine, Apollo or another Moonlight-compatible host? Nightfall works with it too.": "Sunshine、Apollo などの Moonlight 互換ホストをすでにお使いですか？Nightfall はそれでも動作します。",
 	"Find My PC": "PCを探す",
 	"Balanced Pacing": "映像同期",
-	"Smooths frame delivery with extra delay.": "映像を同期し、表示をわずかに遅らせます。"
+	"Smooths frame delivery with extra delay.": "映像を同期し、表示をわずかに遅らせます。",
+	"Audio": "オーディオ",
+	"Surround": "サラウンド",
+	"Hear 5.1 or 7.1 sound as speakers around the screen; reconnects.": "5.1/7.1の音声を画面の周りのスピーカーとして再生します。再接続します。"
 }

@@ -75,6 +75,10 @@ int AudioRenderer::init(int audio_configuration, const POPUS_MULTISTREAM_CONFIGU
     }
 
     int output_channels = (channels_ > 2) ? 2 : channels_;
+    if (channels_ > 2 && !surround_.configure(channels_, sample_rate_)) {
+        NF_LOGE("AudioRenderer", "no speaker layout for %d channels", channels_);
+        return -1;
+    }
     int period_frames = samples_per_frame_;
 
     audio_backend_ = std::make_unique<nightfall::MiniaudioBackend>();
@@ -153,9 +157,7 @@ void AudioRenderer::decode_and_play_sample(const char *sample_data, int sample_l
     if (channels_ == 2) {
         memcpy(stereo_buf, pcm_ptr, (size_t)out_frames * 2 * sizeof(float));
     } else if (channels_ > 2) {
-        for (int i = 0; i < out_frames; i++) {
-            _downmix_to_stereo(pcm_ptr + i * channels_, stereo_buf + i * 2);
-        }
+        surround_.process(pcm_ptr, out_frames, stereo_buf);
     } else {
         for (int i = 0; i < out_frames; i++) {
             stereo_buf[i * 2] = pcm_ptr[i];
@@ -225,32 +227,6 @@ void AudioRenderer::_apply_volume_boost(float *samples, int count) const {
     }
 }
 
-void AudioRenderer::_downmix_to_stereo(const float *multi, float *stereo) {
-    float left = 0.0f;
-    float right = 0.0f;
-
-    if (channels_ >= 1) left += multi[0];
-    if (channels_ >= 2) right += multi[1];
-
-    if (channels_ >= 3) {
-        float center = multi[2];
-        left += center * 0.7071f;
-        right += center * 0.7071f;
-    }
-    if (channels_ >= 4) {
-        float lfe = multi[3];
-        left += lfe * 0.5f;
-        right += lfe * 0.5f;
-    }
-    if (channels_ >= 5) left += multi[4] * 0.7071f;
-    if (channels_ >= 6) right += multi[5] * 0.7071f;
-    if (channels_ >= 7) left += multi[6] * 0.7071f;
-    if (channels_ >= 8) right += multi[7] * 0.7071f;
-
-    stereo[0] = left;
-    stereo[1] = right;
-}
-
 bool AudioRenderer::is_initialized() const {
     return initialized_.load();
 }
@@ -283,6 +259,10 @@ void AudioRenderer::play_local_pcm(const float *data, size_t frames) {
     }
 }
 
+void AudioRenderer::set_screen_azimuth(float radians) {
+    surround_.set_screen_azimuth(radians);
+}
+
 void AudioRenderer::set_muted(bool muted) {
     muted_.store(muted);
 }
@@ -311,6 +291,7 @@ void AudioRenderer::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_backend_name"), &AudioRenderer::get_backend_name);
     ClassDB::bind_method(D_METHOD("set_volume_boost_db", "db"), &AudioRenderer::set_volume_boost_db);
     ClassDB::bind_method(D_METHOD("set_muted", "muted"), &AudioRenderer::set_muted);
+    ClassDB::bind_method(D_METHOD("set_screen_azimuth", "radians"), &AudioRenderer::set_screen_azimuth);
     ClassDB::bind_method(D_METHOD("is_muted"), &AudioRenderer::is_muted);
     ClassDB::bind_method(D_METHOD("get_volume_boost_db"), &AudioRenderer::get_volume_boost_db);
 }
