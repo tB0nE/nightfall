@@ -11,6 +11,7 @@
 #include <string>
 #include <atomic>
 #include "bootstrap.h"
+#include "hand_skeleton.h"
 
 static uint32_t width=512,height=512,hz=72;
 static bool synthetic=false;
@@ -37,6 +38,7 @@ struct Tracking {
     int (*controller)(unsigned,int64_t,float *,float *,uint32_t *,uint32_t *,uint64_t *)=nullptr;
     int (*haptic)(unsigned,float,int64_t)=nullptr;
     int (*eyes)(void *,float *)=nullptr;
+    int (*hand)(unsigned,int64_t,float *,uint32_t *,uint64_t *)=nullptr;
     template<class T> void symbol(T &out,const char *name) {out=reinterpret_cast<T>(GetProcAddress(module,name));if(!out)throw std::runtime_error("Missing Meteor tracking export");}
     void initialize() {
         if(synthetic)return;
@@ -46,6 +48,7 @@ struct Tracking {
         module=LoadLibraryExW(path.c_str(),nullptr,LOAD_WITH_ALTERED_SEARCH_PATH);if(!module)throw std::runtime_error("Missing Meteor tracking bridge");
         symbol(start,"meteor_tracking_start_v1");symbol(stop,"meteor_tracking_stop_v1");symbol(head,"meteor_tracking_pose_v1");
         symbol(controller,"meteor_tracking_controller_v2");symbol(haptic,"meteor_tracking_haptic_v1");symbol(eyes,"meteor_tracking_optics_v1");
+        if(*env("METEOR_XR_HAND_JOINTS"))symbol(hand,"meteor_tracking_hand_v1");
         client=start(env("METEOR_TRACKING_PORT"));if(!client || !eyes(client,eye_values))throw std::runtime_error("Meteor tracking/optics not ready");
     }
     ~Tracking() {if(client && stop)stop(client);if(module)FreeLibrary(module);}
@@ -68,7 +71,7 @@ static vr::HmdMatrix34_t eye_matrix(const float *p) {
 #include "direct.h"
 class Device:public vr::ITrackedDeviceServerDriver,public vr::IVRDisplayComponent {
     int hand;vr::TrackedDeviceIndex_t index=vr::k_unTrackedDeviceIndexInvalid;
-    vr::VRInputComponentHandle_t trigger=0,squeeze=0,stick[2]{},buttons[9]{},vibration=0;
+    vr::VRInputComponentHandle_t trigger=0,squeeze=0,stick[2]{},buttons[9]{},vibration=0,skeleton=0;
     vr::DriverPose_t pose{};
     std::unique_ptr<DirectCapture> capture;
 public:
@@ -117,6 +120,11 @@ public:
                 "/input/trigger/click","/input/grip/click"};
             for(int i=0;i<9;++i)input->CreateBooleanComponent(c,names[i],&buttons[i]);
             input->CreateHapticComponent(c,"/output/haptic",&vibration);
+            // Fingers only for a headset that sends hand joints; otherwise games
+            // keep reading Touch buttons as before (pcvr-hand-tracking.md).
+            if(*env("METEOR_XR_HAND_JOINTS"))
+                input->CreateSkeletonComponent(c,hand==0?"/input/skeleton/left":"/input/skeleton/right",
+                    hand==0?"/skeleton/hand/left":"/skeleton/hand/right","/pose/raw",vr::VRSkeletalTracking_Partial,nullptr,0,&skeleton);
         }
         vr::VRDriverLog()->Log(hand<0?"METEOR_STEAMVR HMD activated":"METEOR_STEAMVR controller activated");
         return vr::VRInitError_None;
@@ -142,10 +150,12 @@ public:
             if(hand<0)valid=tracking->head(tracking->client,now_ns(),p,&stamp)!=0;
             else valid=tracking->controller(unsigned(hand),now_ns(),p,values,&pressed,&flags,&stamp)!=0 && (flags&1);
         }
+        float grip[7];std::memcpy(grip,p,sizeof(grip));
         if(hand>=0 && valid) {
             auto raw=meteor_geometry::touch_raw_from_grip(meteor_geometry::matrix(p),unsigned(hand));
             meteor_geometry::pose(raw,p);
         }
+        if(skeleton && valid)update_skeleton(grip,p,values,(flags&4)?pressed:0);
         pose=make_pose(p,valid);
         vr::VRServerDriverHost()->TrackedDevicePoseUpdated(index,pose,sizeof(pose));
         if(hand>=0) {
@@ -156,6 +166,27 @@ public:
             input->UpdateBooleanComponent(buttons[7],active && values[0]>.55f,0);
             input->UpdateBooleanComponent(buttons[8],active && values[1]>.55f,0);
         }
+    }
+    // Joints from the headset when it tracks this hand, otherwise a hand
+    // posed from the controller's buttons. raw is this controller's pose.
+    void update_skeleton(const float grip[7],const float raw[7],const float values[4],uint32_t pressed) {
+        float joints[METEOR_HAND_JOINTS*7];uint32_t hand_flags=0;uint64_t stamp=0;
+        bool tracked=!synthetic && tracking->hand && tracking->hand(unsigned(hand),now_ns(),joints,&hand_flags,&stamp) && (hand_flags&1);
+        if(!tracked) {
+            float curls[5];meteor_skeleton::curls_from_inputs(values[0],values[1],pressed,curls);
+            meteor_skeleton::estimated_joints(grip,unsigned(hand),curls,joints);
+        }
+        meteor_skeleton::Pose bones[meteor_skeleton::BONES];
+        meteor_skeleton::bones_from_joints(joints,meteor_skeleton::pose_of(raw),unsigned(hand),bones);
+        vr::VRBoneTransform_t out[meteor_skeleton::BONES];
+        for(int i=0;i<meteor_skeleton::BONES;++i) {
+            out[i].position={{bones[i].p.x,bones[i].p.y,bones[i].p.z,1}};
+            out[i].orientation.w=bones[i].q.w;out[i].orientation.x=bones[i].q.x;
+            out[i].orientation.y=bones[i].q.y;out[i].orientation.z=bones[i].q.z;
+        }
+        auto input=vr::VRDriverInput();
+        input->UpdateSkeletonComponent(skeleton,vr::VRSkeletalMotionRange_WithController,out,meteor_skeleton::BONES);
+        input->UpdateSkeletonComponent(skeleton,vr::VRSkeletalMotionRange_WithoutController,out,meteor_skeleton::BONES);
     }
     void haptic(const vr::VREvent_t &event) {
         if(session_connected.load() && hand>=0 && event.data.hapticVibration.componentHandle==vibration && tracking->haptic)

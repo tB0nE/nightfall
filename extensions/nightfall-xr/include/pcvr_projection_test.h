@@ -132,6 +132,13 @@ private:
 	PFN_xrApplyHapticFeedback controller_apply_haptic=nullptr;
 	PFN_xrStopHapticFeedback controller_stop_haptic=nullptr;
 	void initialize_meteor_controllers();
+	// Hand tracking for PC VR (docs/plans/active/pcvr-hand-tracking.md).
+	XrHandTrackerEXT hand_trackers[2]{};
+	PFN_xrDestroyHandTrackerEXT destroy_hand_tracker=nullptr;
+	PFN_xrLocateHandJointsEXT locate_hand_joints=nullptr;
+	void initialize_meteor_hands();
+	struct LocatedHand { MeteorHandState joints; bool palm=false, aim_valid=false; float palm_pose[7]{0,0,0,0,0,0,1}, aim[7]{0,0,0,0,0,0,1}; float pinch_index=0, pinch_middle=0; };
+	bool locate_meteor_hand(unsigned hand, XrTime time, LocatedHand &out);
 #ifdef NIGHTFALL_PCVR_ALVR
 	std::unique_ptr<PCVRAlvrClient> remote;
 	bool remote_mode = false, remote_draining = false;

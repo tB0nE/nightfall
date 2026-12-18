@@ -38,6 +38,9 @@ int main(int argc, char **argv) {
             state.flags|=8; state.stick={hand==0 ? -.5f : .5f,.25f}; state.buttons=31;
             if(argc==3) { state.stick[0]=float(std::sin(double(s.client_ns)*1e-9*6))*(hand==0 ? -1.f : 1.f); state.buttons=((s.client_ns/100000000)%2) ? 31 : 0; }
         }
+        // The left hand is tracked, the right isn't.
+        s.hands.epoch=s.epoch; s.hands.client_ns=s.client_ns; s.hands.hands[0].flags=1;
+        for(size_t j=0;j<METEOR_HAND_JOINTS;++j) { s.hands.hands[0].joints[j*7]=.01f*float(j); s.hands.hands[0].joints[j*7+1]=1.f; }
         if (argc==3) s.pose[0]+=.05f*std::sin(double(s.client_ns)*1e-9*3.0);
         endpoint.publish(s);
         for(unsigned hand=0;hand<2;++hand) {

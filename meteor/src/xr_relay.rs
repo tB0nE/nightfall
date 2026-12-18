@@ -212,10 +212,10 @@ impl Relay {
     }
     #[cfg(target_os = "linux")]
     pub fn start_runtime_profile(&mut self, root: std::path::PathBuf, hz: u32, eye_size: u32, long_run: bool) {
-        self.start_runtime_supervised(root, hz, eye_size, eye_size, long_run, 0, "h264".into(), false, None, None);
+        self.start_runtime_supervised(root, hz, eye_size, eye_size, long_run, 0, "h264".into(), false, false, None, None);
     }
     #[cfg(any(target_os = "linux", windows))]
-    pub(crate) fn start_runtime_supervised(&mut self, root: std::path::PathBuf, hz: u32, eye_size: u32, eye_height:u32, long_run: bool, bitrate_mbps: u32, codec: String, foveated_encoding:bool, launch_intent: Option<String>, owner: Option<&RuntimeTasks>) {
+    pub(crate) fn start_runtime_supervised(&mut self, root: std::path::PathBuf, hz: u32, eye_size: u32, eye_height:u32, long_run: bool, bitrate_mbps: u32, codec: String, foveated_encoding:bool, hand_joints:bool, launch_intent: Option<String>, owner: Option<&RuntimeTasks>) {
         let progress = Arc::new(Mutex::new(RuntimeStatus::default()));
         let bitrate_directory=self.bitrate.directory.clone();
         self.runtime = Some(progress.clone());
@@ -246,7 +246,7 @@ impl Relay {
             }
             progress.lock().unwrap().phase = RuntimePhase::Starting;
             let cancelled = cancel.clone();
-            let result = crate::xr_session::runtime_adapter_with_status(root, video, tracking, hz, eye_size, eye_height, long_run, bitrate_mbps, codec, foveated_encoding, launch_intent, cancel, Some(&progress), Some(&bitrate_directory)).await;
+            let result = crate::xr_session::runtime_adapter_with_status(root, video, tracking, hz, eye_size, eye_height, long_run, bitrate_mbps, codec, foveated_encoding, hand_joints, launch_intent, cancel, Some(&progress), Some(&bitrate_directory)).await;
             // The adapter has returned and its owned child has been reaped.
             {
                 let mut status = progress.lock().unwrap();
@@ -385,6 +385,7 @@ async fn tracking(
             b"NFXP" => (b"NFXT".as_slice(), 64),
             b"NFXO" => (b"NFXO".as_slice(), 112),
             b"NFXJ" => (b"NFXJ".as_slice(), 192),
+            b"NFXK" => (b"NFXK".as_slice(), crate::xr_data::HAND_JOINTS_SIZE),
             b"NFXH" => (b"NFXH".as_slice(), 32),
             _ => return Err(invalid("unsupported tracking request")),
         };
@@ -439,7 +440,7 @@ mod tests {
     async fn service_owned_runtime_cancels_before_lane_attachment() {
         let tasks = RuntimeTasks::default();
         let mut relay = Relay::prepare("127.0.0.1".parse().unwrap(), credentials()).await.unwrap();
-        relay.start_runtime_supervised("/must-not-launch".into(), 60, 1024, 1024, false, 0, "h264".into(), false, None, Some(&tasks));
+        relay.start_runtime_supervised("/must-not-launch".into(), 60, 1024, 1024, false, 0, "h264".into(), false, false, None, Some(&tasks));
         drop(relay);
         tokio::time::timeout(Duration::from_secs(1), tasks.drain()).await.unwrap().unwrap();
     }

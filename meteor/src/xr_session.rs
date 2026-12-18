@@ -118,7 +118,7 @@ pub(crate) async fn runtime_adapter(
     long_run: bool,
     cancel: tokio::sync::watch::Receiver<bool>,
 ) -> io::Result<()> {
-    runtime_adapter_with_status(root, video, tracking, hz, eye_size, eye_size, long_run, 0, "h264".into(), false, None, cancel, None, None).await
+    runtime_adapter_with_status(root, video, tracking, hz, eye_size, eye_size, long_run, 0, "h264".into(), false, false, None, cancel, None, None).await
 }
 
 pub(crate) async fn runtime_adapter_with_status(
@@ -132,6 +132,7 @@ pub(crate) async fn runtime_adapter_with_status(
     bitrate_mbps: u32,
     codec: String,
     foveated_encoding:bool,
+    hand_joints:bool,
     launch_intent: Option<String>,
     mut cancel: tokio::sync::watch::Receiver<bool>,
     progress: Option<&crate::xr_relay::RuntimeProgress>,
@@ -141,6 +142,7 @@ pub(crate) async fn runtime_adapter_with_status(
         || (bitrate_mbps != 0 && !(8..=1000).contains(&bitrate_mbps)) || !matches!(codec.as_str(),"h264" | "h265") {
         return Err(io::Error::other("unsupported managed XR profile"));
     }
+    let _ = hand_joints; // Linux hands come with the Monado devices (pcvr-hand-tracking.md, stage C).
     let cache = root.join(".build-cache/meteor-xr");
     if let Some(generation)=launch_intent.as_ref() {
         if generation.len()!=32 || !generation.bytes().all(|c|c.is_ascii_hexdigit()) {return Err(io::Error::other("invalid launch intent"))}
