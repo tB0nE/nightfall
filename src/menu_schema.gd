@@ -23,6 +23,7 @@ const CHOICE_ACTIONS := {
 	&"cycle_sharpen_mode": &"sharpen",
 	&"cycle_audio_boost": &"volume",
 	&"cycle_audio_output": &"audio_output",
+	&"cycle_surround": &"surround",
 	&"cycle_idle_timeout": &"idle",
 	&"cycle_passthrough_fade": &"pt_fade",
 	&"cycle_curvature": &"curve",
@@ -224,9 +225,10 @@ static func get_tabs() -> Array:
 			},
 			{
 				"node_name": &"SettingsMicrophoneRow",
-				"title": "Microphone",
+				"title": "Audio",
 				"options": [
 					_option(&"_ui_microphone_btn", "Microphone", "Off", "Send the headset microphone to the PC through Nightfall Meteor.", TARGET_SETTINGS, &"toggle_microphone"),
+					_option(&"_ui_surround_btn", "Surround", "Off", "Hear 5.1 or 7.1 sound as speakers around the screen; reconnects.", TARGET_SETTINGS, &"cycle_surround"),
 					_option(&"_ui_audio_output_btn", "Audio Output", "Native", "Compare Native / AudioTrack playback; reconnects. Test with Volume: Normal.", TARGET_SETTINGS, &"cycle_audio_output", OS.get_name() == "Android"),
 				],
 			},

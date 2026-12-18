@@ -547,6 +547,7 @@ var _ui_primary_btn: Button
 var _ui_quick_start_btn: Button
 var _ui_audio_boost_btn: Button
 var _ui_audio_output_btn: Button
+var _ui_surround_btn: Button
 var _ui_usb_link_btn: Button
 var _ui_hdr_btn: Button
 var _ui_multipath_btn: Button
@@ -2589,6 +2590,7 @@ func _process(delta):
 
 	_process_input_release()
 	_process_xr_surface_refresh()
+	if is_streaming: settings_controller.process_surround()
 	# Resolve controller rest/wake before selecting the pointer and drawing
 	# beams, so a pickup takes effect in this frame rather than the next.
 	_process_controller_fade(delta)

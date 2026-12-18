@@ -298,5 +298,8 @@
 	"Same as the PC's monitor": "PC 모니터와 같게",
 	"Last stream: %s": "마지막 스트림: %s",
 	"Last stream: none yet": "마지막 스트림: 아직 없음",
-	"Virtual monitors need Nightfall Meteor on this PC. Using its monitor instead.": "가상 모니터를 쓰려면 이 PC에 Nightfall Meteor가 필요합니다. PC 모니터를 사용합니다."
+	"Virtual monitors need Nightfall Meteor on this PC. Using its monitor instead.": "가상 모니터를 쓰려면 이 PC에 Nightfall Meteor가 필요합니다. PC 모니터를 사용합니다.",
+	"Audio": "오디오",
+	"Surround": "서라운드",
+	"Hear 5.1 or 7.1 sound as speakers around the screen; reconnects.": "5.1 또는 7.1 사운드를 화면 주위의 스피커처럼 들려줍니다. 다시 연결합니다."
 }

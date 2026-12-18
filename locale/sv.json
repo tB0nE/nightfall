@@ -298,5 +298,8 @@
 	"Same as the PC's monitor": "Samma som datorns skärm",
 	"Last stream: %s": "Senaste ström: %s",
 	"Last stream: none yet": "Senaste ström: ingen än",
-	"Virtual monitors need Nightfall Meteor on this PC. Using its monitor instead.": "Virtuella skärmar kräver Nightfall Meteor på den här datorn. Använder dess skärm i stället."
+	"Virtual monitors need Nightfall Meteor on this PC. Using its monitor instead.": "Virtuella skärmar kräver Nightfall Meteor på den här datorn. Använder dess skärm i stället.",
+	"Audio": "Ljud",
+	"Surround": "Surround",
+	"Hear 5.1 or 7.1 sound as speakers around the screen; reconnects.": "Hör 5.1- eller 7.1-ljud som högtalare runt skärmen; ansluter igen."
 }

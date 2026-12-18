@@ -128,6 +128,9 @@ var quick_start_enabled: bool = DEFAULT_QUICK_START_ENABLED
 var audio_boost_db: int = DEFAULT_AUDIO_BOOST_DB
 ## Diagnostic Android output: 0 native (default), 1 AudioTrack.
 var android_audio_output: int = 0
+## Channels asked of the host: 2 stereo, or 6/8 for 5.1/7.1 played as virtual
+## speakers around the screen (addons/nightfall-stream/src/audio/virtual_surround.h).
+var surround_channels: int = 2
 var idle_timeout_min: int = DEFAULT_IDLE_TIMEOUT_MIN
 var pipewire_restore_token: String = DEFAULT_PIPEWIRE_RESTORE_TOKEN
 var usb_link_enabled: bool = DEFAULT_USB_LINK_ENABLED
@@ -184,6 +187,7 @@ func reset_general() -> void:
 	quick_start_enabled = DEFAULT_QUICK_START_ENABLED
 	audio_boost_db = DEFAULT_AUDIO_BOOST_DB
 	android_audio_output = 0
+	surround_channels = 2
 	microphone_enabled = DEFAULT_MICROPHONE_ENABLED
 	idle_timeout_min = DEFAULT_IDLE_TIMEOUT_MIN
 	pipewire_restore_token = DEFAULT_PIPEWIRE_RESTORE_TOKEN

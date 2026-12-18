@@ -1679,6 +1679,33 @@ func set_audio_output(value: int):
 	if main.is_streaming:
 		_schedule_stream_restart()
 
+func get_surround_label() -> String:
+	var idx := SettingsPersistence.SURROUND_CHANNELS.find(main.settings.surround_channels)
+	return SettingsPersistence.SURROUND_LABELS[maxi(idx, 0)]
+
+func cycle_surround():
+	var values: Array = SettingsPersistence.SURROUND_CHANNELS
+	set_surround(values[(maxi(values.find(main.settings.surround_channels), 0) + 1) % values.size()])
+
+func set_surround(value: int):
+	if value not in SettingsPersistence.SURROUND_CHANNELS or value == main.settings.surround_channels: return
+	main.settings.surround_channels = value
+	_save_setting(main._ui_surround_btn, get_surround_label())
+	# The host agrees the channel layout when the stream starts.
+	if main.is_streaming:
+		_schedule_stream_restart()
+
+## Each frame while streaming: tell the audio where the screen is, so 5.1/7.1
+## speakers stay at the screen as the head turns.
+func process_surround() -> void:
+	if main.settings.surround_channels == 2 or not main.is_xr_active:
+		return
+	if not (main.stream_backend and main.stream_backend._v2) or not main.primary_screen or not main.xr_camera:
+		return
+	var audio = main.stream_backend._v2.get_audio_renderer()
+	if audio and audio.has_method("set_screen_azimuth"):
+		audio.set_screen_azimuth(VirtualSurroundMath.screen_azimuth(main.xr_camera.global_transform, main.primary_screen.global_position))
+
 func apply_audio_boost():
 	if not (main.stream_backend and main.stream_backend._v2):
 		return

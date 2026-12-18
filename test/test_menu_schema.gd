@@ -11,9 +11,9 @@ func _init():
 	assert(_option_count(&"picture") == 8)
 	# Desktop: Logs, Stats, hidden 3D Debug, Cursor Position, hidden Android
 	# Depth Sync, Language, Auto-Reconnect, Idle, Quick Start, Forget Meteor
-	# Keys, Microphone, hidden Android Audio Output, Licences, Source Code,
+	# Keys, Microphone, Surround, hidden Android Audio Output, Licences, Source Code,
 	# Grid Spacing, Button Guide, Controller Models.
-	assert(_option_count(&"settings") == (26 if EyeResolution.wanted() else 25))
+	assert(_option_count(&"settings") == (27 if EyeResolution.wanted() else 26))
 	assert(_contains(&"settings", &"_ui_controller_models_btn"))
 	assert(_contains(&"settings", &"_ui_source_btn"))  # + Screen Res on Linux
 	assert(_contains(&"settings", &"_ui_extended_bitrate_btn"))

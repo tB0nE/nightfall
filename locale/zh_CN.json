@@ -298,5 +298,8 @@
 	"Same as the PC's monitor": "与电脑显示器相同",
 	"Last stream: %s": "上次串流：%s",
 	"Last stream: none yet": "上次串流：暂无",
-	"Virtual monitors need Nightfall Meteor on this PC. Using its monitor instead.": "虚拟显示器需要这台电脑上运行 Nightfall Meteor。改用电脑的显示器。"
+	"Virtual monitors need Nightfall Meteor on this PC. Using its monitor instead.": "虚拟显示器需要这台电脑上运行 Nightfall Meteor。改用电脑的显示器。",
+	"Audio": "音频",
+	"Surround": "环绕声",
+	"Hear 5.1 or 7.1 sound as speakers around the screen; reconnects.": "将 5.1 或 7.1 声音作为屏幕周围的扬声器播放；会重新连接。"
 }

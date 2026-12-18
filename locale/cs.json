@@ -298,5 +298,8 @@
 	"Same as the PC's monitor": "Stejně jako monitor PC",
 	"Last stream: %s": "Poslední stream: %s",
 	"Last stream: none yet": "Poslední stream: zatím žádný",
-	"Virtual monitors need Nightfall Meteor on this PC. Using its monitor instead.": "Virtuální monitory vyžadují na tomto PC Nightfall Meteor. Použije se jeho monitor."
+	"Virtual monitors need Nightfall Meteor on this PC. Using its monitor instead.": "Virtuální monitory vyžadují na tomto PC Nightfall Meteor. Použije se jeho monitor.",
+	"Audio": "Zvuk",
+	"Surround": "Prostorový zvuk",
+	"Hear 5.1 or 7.1 sound as speakers around the screen; reconnects.": "Zvuk 5.1 nebo 7.1 jako reproduktory kolem obrazovky; znovu se připojí."
 }

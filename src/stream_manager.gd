@@ -230,7 +230,7 @@ func start_stream(host_id: int, app_id: int, forced_resolution: Vector2i = Vecto
 		options["bitrate"] = bitrate
 	options["packet_size"] = 1024
 	options["streaming_remotely"] = 2
-	options["surroundAudioInfo"] = 0xCA0203
+	options["surroundAudioInfo"] = VirtualSurroundMath.surround_audio_info(main.settings.surround_channels)
 	# Meteor's tray decides where the sound plays (MeteorClient.audio_output()).
 	_audio_output = MeteorClient.audio_output(_meteor)
 	options["local_audio_play_mode"] = MeteorClient.local_audio_play_mode(_audio_output)
@@ -727,7 +727,7 @@ func _on_v2_launch_response(response: Dictionary):
 		stream_config["bitrate"] = br
 	stream_config["packet_size"] = response.get("packet_size", 1024)
 	stream_config["streaming_remotely"] = response.get("streaming_remotely", 2)
-	stream_config["audio_configuration"] = response.get("audio_configuration", 0x0302CA)
+	stream_config["audio_configuration"] = response.get("audio_configuration", VirtualSurroundMath.audio_configuration(main.settings.surround_channels))
 	var codec_pref = main.settings.codec_preference
 	if codec_pref == 3:
 		stream_config["supported_video_formats"] = 0x10000

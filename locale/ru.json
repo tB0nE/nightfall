@@ -298,5 +298,8 @@
 	"Same as the PC's monitor": "Как у монитора ПК",
 	"Last stream: %s": "Последняя трансляция: %s",
 	"Last stream: none yet": "Последняя трансляция: пока нет",
-	"Virtual monitors need Nightfall Meteor on this PC. Using its monitor instead.": "Для виртуальных мониторов нужен Nightfall Meteor на этом ПК. Используется его монитор."
+	"Virtual monitors need Nightfall Meteor on this PC. Using its monitor instead.": "Для виртуальных мониторов нужен Nightfall Meteor на этом ПК. Используется его монитор.",
+	"Audio": "Звук",
+	"Surround": "Объёмный звук",
+	"Hear 5.1 or 7.1 sound as speakers around the screen; reconnects.": "Звук 5.1 или 7.1 как колонки вокруг экрана; переподключается."
 }

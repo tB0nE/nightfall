@@ -2278,6 +2278,7 @@ func _ordinary_choice(setting: StringName) -> Dictionary:
 		&"gamma": spec = ["Gamma", main.settings, "gamma_pct", controller.PICTURE_GAMMA_VALUES, [], controller.set_gamma]
 		&"sharpen": spec = ["Sharpen", main.settings, "sharpen_mode", controller.get_sharpen_choices(), [], controller.set_sharpen_mode]
 		&"volume": spec = ["Volume", main.settings, "audio_boost_db", SettingsPersistence.AUDIO_BOOST_VALUES, [], controller.set_audio_boost]
+		&"surround": spec = ["Surround", main.settings, "surround_channels", SettingsPersistence.SURROUND_CHANNELS, SettingsPersistence.SURROUND_LABELS, controller.set_surround]
 		&"audio_output": spec = ["Audio Output", main.settings, "android_audio_output", [0, 1], ["Native", "AudioTrack"], controller.set_audio_output]
 		&"idle": spec = ["Idle Disconnect", main.settings, "idle_timeout_min", controller.idle_values, controller.idle_labels, controller.set_idle_timeout]
 		&"pt_fade": spec = ["PT Fade", main.settings, "passthrough_fade_pct", PassthroughFade.FADE_VALUES, [], controller.set_passthrough_fade]

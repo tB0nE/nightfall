@@ -298,5 +298,8 @@
 	"Same as the PC's monitor": "PC'nin monitörüyle aynı",
 	"Last stream: %s": "Son yayın: %s",
 	"Last stream: none yet": "Son yayın: henüz yok",
-	"Virtual monitors need Nightfall Meteor on this PC. Using its monitor instead.": "Sanal monitörler bu PC'de Nightfall Meteor gerektirir. Bunun yerine PC'nin monitörü kullanılıyor."
+	"Virtual monitors need Nightfall Meteor on this PC. Using its monitor instead.": "Sanal monitörler bu PC'de Nightfall Meteor gerektirir. Bunun yerine PC'nin monitörü kullanılıyor.",
+	"Audio": "Ses",
+	"Surround": "Surround",
+	"Hear 5.1 or 7.1 sound as speakers around the screen; reconnects.": "5.1 veya 7.1 sesi ekranın çevresindeki hoparlörler gibi duyun; yeniden bağlanır."
 }
