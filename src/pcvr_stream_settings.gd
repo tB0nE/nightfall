@@ -103,6 +103,7 @@ static func panel_eye_dimensions(device: String) -> Vector2i:
 	match device.strip_edges().to_lower():
 		"eureka": return Vector2i(2064,2208) # Quest 3
 		"hollywood", "panther": return Vector2i(1832,1920) # Quest 2 / 3S
+		"seacliff": return Vector2i(1800,1920) # Quest Pro
 	return Vector2i.ZERO
 
 static func reference_eye_dimensions(backend, stream_backend = null) -> Vector2i:
@@ -122,6 +123,63 @@ func effective_eye_dimensions(profile_size: int, recommended: Vector2i, max_fram
 		var legacy := effective_eye_size(profile_size)
 		dimensions = Vector2i(legacy, legacy)
 	return fit_encoder_frame(dimensions, max_frame)
+
+## The largest H.264 frame: NVENC, AMF and VA-API all stop at 4096 per side for H.264,
+## whatever they allow for HEVC, and Meteor doesn't report NVENC's limit.
+const H264_MAX_FRAME := Vector2i(4096, 4096)
+const DECODER_MIMES := {"h264": "video/avc", "h265": "video/hevc"}
+static var _decode_cache := {}
+
+## Eyes for the next session, within what both ends can handle: the host's encoder
+## (max_frame, tightened to H264_MAX_FRAME for H.264) and the headset's decoder at fps.
+## decodable(frame_width, frame_height) -> bool; null asks this headset's decoders.
+func session_eye_dimensions(profile_size: int, recommended: Vector2i, max_frame: Vector2i, codec: String, fps: int, decodable = null) -> Vector2i:
+	var eyes := effective_eye_dimensions(profile_size, recommended, encoder_frame_limit(max_frame, codec))
+	if decodable == null: decodable = func(w: int, h: int) -> bool: return headset_can_decode(codec, w, h, fps)
+	return fit_decoder(eyes, decodable)
+
+static func encoder_frame_limit(max_frame: Vector2i, codec: String) -> Vector2i:
+	if codec != "h264": return max_frame
+	if max_frame.x <= 0 or max_frame.y <= 0: return H264_MAX_FRAME
+	return Vector2i(mini(max_frame.x, H264_MAX_FRAME.x), mini(max_frame.y, H264_MAX_FRAME.y))
+
+## Shrinks eyes (keeping their ratio, multiples of 16) until both side by side are decodable.
+## A Quest 2 decodes H.264 4032 x 2112 at 72 fps at only half rate, for example.
+static func fit_decoder(eyes: Vector2i, decodable: Callable) -> Vector2i:
+	if decodable.call(eyes.x * 2, eyes.y): return eyes
+	var scale := 1.0
+	while scale > 0.25:
+		scale -= 0.01
+		var fitted := Vector2i(maxi(256, int(floor(eyes.x * scale / 16.0)) * 16), maxi(256, int(floor(eyes.y * scale / 16.0)) * 16))
+		if decodable.call(fitted.x * 2, fitted.y): return fitted
+	return eyes # Nothing fits: leave it to the decoder rather than guess.
+
+## Asks Android whether a hardware decoder declares this size and rate. Unknown counts as
+## yes, so a failed query never shrinks the picture. Off Android everything is decodable.
+static func headset_can_decode(codec: String, width: int, height: int, fps: int) -> bool:
+	return decode_rating(codec, width, height, fps) != 0
+
+## 1: a hardware decoder is rated for it, 0: none is, -1: unknown (off Android, no
+## hardware decoder, or the query failed).
+static func decode_rating(codec: String, width: int, height: int, fps: int) -> int:
+	var app = _android_app()
+	if app == null or not DECODER_MIMES.has(codec): return -1
+	var key := "%s/%dx%d@%d" % [codec, width, height, fps]
+	if not _decode_cache.has(key):
+		_decode_cache[key] = int(app.videoDecodeSupported(DECODER_MIMES[codec], width, height, float(fps)))
+	return _decode_cache[key]
+
+## One line for the session log: the headset's decoders and whether this frame fits them.
+static func decoder_report(codec: String, eyes: Vector2i, fps: int) -> String:
+	var app = _android_app()
+	var decoders: String = str(app.videoDecoderSummary(DECODER_MIMES[codec])) if app != null and DECODER_MIMES.has(codec) else "not queried"
+	var rating: int = decode_rating(codec, eyes.x * 2, eyes.y, fps)
+	return "%s decoders: %s; %dx%d at %d fps rated: %s" % [codec, decoders, eyes.x * 2, eyes.y, fps,
+		"yes" if rating == 1 else ("no" if rating == 0 else "unknown")]
+
+static func _android_app() -> Object:
+	if OS.get_name() != "Android" or not Engine.has_singleton("JavaClassWrapper"): return null
+	return Engine.get_singleton("JavaClassWrapper").wrap("com.godot.game.GodotApp")
 
 ## Shrinks eyes (keeping their ratio, multiples of 16) until both, side by side, fit the host
 ## encoder's largest frame. Older GPUs stop at 4096 per side; ZERO means no known limit.
