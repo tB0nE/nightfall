@@ -301,5 +301,10 @@
 	"Virtual monitors need Nightfall Meteor on this PC. Using its monitor instead.": "虛擬顯示器需要這台電腦上執行 Nightfall Meteor。改用電腦的顯示器。",
 	"Audio": "音訊",
 	"Surround": "環繞音效",
-	"Hear 5.1 or 7.1 sound as speakers around the screen; reconnects.": "將 5.1 或 7.1 聲音作為螢幕周圍的揚聲器播放；會重新連線。"
+	"Hear 5.1 or 7.1 sound as speakers around the screen; reconnects.": "將 5.1 或 7.1 聲音作為螢幕周圍的揚聲器播放；會重新連線。",
+	"Moonlight Streaming for Quest": "適用於 Quest 的 Moonlight 串流",
+	"Cinema": "影院",
+	"Your Room": "我的房間",
+	"Import Room": "匯入房間",
+	"Pick a .glb 3D room on the headset, then choose Background: Your Room.": "在頭戴裝置上選擇 .glb 3D 房間，然後將背景設為我的房間。"
 }

@@ -116,6 +116,7 @@ tests=(
 	"test/test_browser_close.gd"
 	"test/test_dev_bridge.gd"
 	"test/test_native_stream_shutdown.gd"
+	"test/test_environments.gd"
 )
 
 for test_file in "${tests[@]}"; do

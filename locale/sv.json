@@ -301,5 +301,10 @@
 	"Virtual monitors need Nightfall Meteor on this PC. Using its monitor instead.": "Virtuella skärmar kräver Nightfall Meteor på den här datorn. Använder dess skärm i stället.",
 	"Audio": "Ljud",
 	"Surround": "Surround",
-	"Hear 5.1 or 7.1 sound as speakers around the screen; reconnects.": "Hör 5.1- eller 7.1-ljud som högtalare runt skärmen; ansluter igen."
+	"Hear 5.1 or 7.1 sound as speakers around the screen; reconnects.": "Hör 5.1- eller 7.1-ljud som högtalare runt skärmen; ansluter igen.",
+	"Moonlight Streaming for Quest": "Moonlight-streaming för Quest",
+	"Cinema": "Biograf",
+	"Your Room": "Ditt rum",
+	"Import Room": "Importera rum",
+	"Pick a .glb 3D room on the headset, then choose Background: Your Room.": "Välj ett .glb 3D-rum på headsetet och välj sedan Bakgrund: Ditt rum."
 }

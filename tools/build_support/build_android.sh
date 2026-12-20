@@ -250,6 +250,7 @@ cp android/src/main/java/com/godot/game/BrowserCapabilities.java android/build/s
 cp android/src/main/java/com/godot/game/BrowserPrototype.java android/build/src/main/java/com/godot/game/BrowserPrototype.java
 cp android/src/main/java/com/godot/game/DisplayPacer.java android/build/src/main/java/com/godot/game/DisplayPacer.java
 cp android/src/main/java/com/godot/game/BrowserClipboard.java android/build/src/main/java/com/godot/game/BrowserClipboard.java
+cp android/src/main/java/com/godot/game/RoomImport.java android/build/src/main/java/com/godot/game/RoomImport.java
 cp android/src/main/java/com/godot/game/BrowserNavigation.java android/build/src/main/java/com/godot/game/BrowserNavigation.java
 cp android/src/main/java/com/godot/game/BrowserPageTabs.java android/build/src/main/java/com/godot/game/BrowserPageTabs.java
 cp android/src/main/java/com/godot/game/BrowserGamepadProbe.java android/build/src/main/java/com/godot/game/BrowserGamepadProbe.java
