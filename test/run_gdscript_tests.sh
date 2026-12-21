@@ -139,7 +139,7 @@ for test_file in "${tests[@]}"; do
 
 	# GDScript assertions are reported as script errors but Godot can still exit
 	# with status zero. Treat either marker as a failed test explicitly.
-	if grep -qE "SCRIPT ERROR:|Assertion failed" "$output_file"; then
+	if grep -qE "SCRIPT ERROR:|SHADER ERROR:|Assertion failed" "$output_file"; then
 		echo "$test_file reported a script failure" >&2
 		exit 1
 	fi

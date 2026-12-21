@@ -217,7 +217,9 @@ static func get_tabs() -> Array:
 				"node_name": &"SettingsBackgroundRow",
 				"title": "Background",
 				"options": [
-					_option(&"_ui_import_room_btn", "Import Room", "", "Pick a .glb 3D room on the headset, then choose Background: Your Room.", TARGET_SETTINGS, &"import_room", OS.get_name() == "Android"),
+					_option(&"_ui_import_room_btn", "Import Room", "", "Add a .glb 3D room from the headset to Background.", TARGET_SETTINGS, &"import_room", OS.get_name() == "Android"),
+					_option(&"_ui_rename_room_btn", "Rename Room", "", "Rename the imported room Background shows.", TARGET_SETTINGS, &"rename_room"),
+					_option(&"_ui_remove_room_btn", "Remove Room", "", "Delete the imported room Background shows.", TARGET_SETTINGS, &"remove_room"),
 				],
 			},
 			{

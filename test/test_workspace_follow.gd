@@ -17,6 +17,7 @@ class FollowOwner extends Node3D:
 	var grabbed_corner_idx := -1
 	var comp = null
 	var state_manager = null
+	var environment_manager = null
 	var pcvr_handover = null
 	var primary_screen: VRScreen = null
 	var workspace_follow: WorkspaceFollow

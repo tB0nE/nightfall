@@ -53,6 +53,9 @@ var _ambient_source_viewport: SubViewport = null
 var _ambient_source_texture: Texture2D = null
 var _ambient_native_source_texture: ImageTexture = null
 var _ambient_native_sample_revision := 0
+# The latest native 32x32 RGBA sample (bottom row first), for 3D room lighting.
+var native_sample_pixels := PackedByteArray()
+var native_sample_revision := 0
 var _ambient_native_applied_revision := -1
 var _ambient_native_static_waiting := false
 var _ambient_native_supported := false
@@ -969,6 +972,8 @@ func _prepare_ambient_sample_update() -> bool:
 func update_native_ambient_sample(pixels: PackedByteArray, width: int, height: int):
 	if pixels.size() != width * height * 4 or width <= 0 or height <= 0:
 		return
+	native_sample_pixels = pixels
+	native_sample_revision += 1
 	var image := Image.create_from_data(width, height, false, Image.FORMAT_RGBA8, pixels)
 	# GLES readback uses a bottom-left origin; Godot textures use top-left.
 	image.flip_y()

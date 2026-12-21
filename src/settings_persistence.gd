@@ -24,6 +24,7 @@ static func write_app(config: ConfigFile, settings: AppSettings) -> void:
 	config.set_value("screen", "bezel", settings.bezel_enabled)
 	config.set_value("screen", "passthrough_enabled", settings.passthrough_enabled)
 	config.set_value("screen", "background_mode", settings.background_mode)
+	config.set_value("screen", "background_room", settings.background_room)
 	config.set_value("screen", "sharpen_mode", settings.sharpen_mode)
 	config.set_value("screen", "brightness_pct", settings.brightness_pct)
 	config.set_value("screen", "contrast_pct", settings.contrast_pct)
@@ -85,6 +86,8 @@ static func read_app(
 	settings.browser_resolution = browser_resolution if typeof(browser_resolution) == TYPE_INT and browser_resolution in [0, 1] else AppSettings.DEFAULT_BROWSER_RESOLUTION
 	settings.background_mode = config.get_value(
 		"screen", "background_mode", AppSettings.DEFAULT_BACKGROUND_MODE)
+	var room = config.get_value("screen", "background_room", "")
+	settings.background_room = room if room is String else ""
 
 	var result := {"current_passthrough_value": null}
 	# The current key takes precedence when both formats exist. Old files stored

@@ -1312,28 +1312,61 @@ func apply_passthrough(enable: bool):
 		apply_background(main.settings.background_mode)
 
 func cycle_background():
-	set_background(next_background(main.settings.background_mode,
-		main.background_labels.size(), main.bg_names.size(), EnvironmentManager.has_custom_room()))
+	set_background(next_background(main.settings.background_mode, main.background_labels.size()))
 
 func set_background(value: int):
 	if value < 0 or value >= main.background_labels.size() or value == main.settings.background_mode: return
-	# "Your Room" needs a room imported first.
-	if not EnvironmentManager.has_custom_room() and EnvironmentManager.room_for_background(value, main.bg_names.size()) == EnvironmentManager.CUSTOM: return
 	main.settings.background_mode = value
+	var rooms := RoomLibrary.rooms()
+	var index: int = value - _first_room_background()
+	main.settings.background_room = rooms[index].id if index >= 0 and index < rooms.size() else ""
 	apply_background(main.settings.background_mode)
 	_save_setting(main._ui_bg_btn, main.background_labels[main.settings.background_mode])
+	sync_room_backgrounds()
 
-# "Your Room" is skipped until a room has been imported.
-static func next_background(current: int, count: int, particle_backgrounds: int, has_custom_room: bool) -> int:
-	var next := (current + 1) % count
-	if not has_custom_room and EnvironmentManager.room_for_background(next, particle_backgrounds) == EnvironmentManager.CUSTOM:
-		next = (next + 1) % count
-	return next
+static func next_background(current: int, count: int) -> int:
+	return (current + 1) % maxi(count, 1)
+
+func _first_room_background() -> int:
+	return main.bg_names.size() + 2  # after Red Room
+
+## Background lists the built-in backgrounds, then each imported room by name;
+## the chosen room is kept by id, so importing or removing others keeps it.
+func sync_room_backgrounds() -> void:
+	var rooms := RoomLibrary.rooms()
+	var labels: Array = main.BASE_BACKGROUND_LABELS.duplicate()
+	for room in rooms:
+		labels.append(room.name)
+	main.background_labels = labels
+	var first := _first_room_background()
+	# A chosen imported room is kept by id, even if the built-ins before it
+	# changed.
+	if main.settings.background_mode >= first or not main.settings.background_room.is_empty():
+		var index := RoomLibrary.find(main.settings.background_room)
+		if index < 0 and main.settings.background_room.is_empty() and not rooms.is_empty():
+			index = 0  # a 0.9.3 preview's single "Your Room"
+		if index >= 0:
+			main.settings.background_mode = first + index
+			main.settings.background_room = rooms[index].id
+		else:
+			main.settings.background_mode = 0
+			main.settings.background_room = ""
+	var selected: bool = main.settings.background_mode >= first
+	for button in [main._ui_rename_room_btn, main._ui_remove_room_btn]:
+		if button:
+			button.disabled = not selected
+			button.modulate.a = 1.0 if selected else 0.3
+
+func _selected_room() -> Dictionary:
+	var index: int = main.settings.background_mode - _first_room_background()
+	var rooms := RoomLibrary.rooms()
+	return rooms[index] if index >= 0 and index < rooms.size() else {}
 
 var _room_import_running := false
+var _room_name_prompt: RoomNamePrompt = null
 
 # Settings > Import Room: the system file picker (no storage permission),
-# then RoomImport.java copies the .glb into user://rooms/.
+# then RoomImport.java copies the .glb into user://rooms/ and the user names it.
 func import_room() -> void:
 	if _room_import_running or OS.get_name() != "Android":
 		return
@@ -1341,8 +1374,9 @@ func import_room() -> void:
 	if app == null:
 		return
 	_room_import_running = true
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("user://rooms"))
-	app.pickRoomFile(ProjectSettings.globalize_path(EnvironmentManager.CUSTOM_PATH))
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(RoomLibrary.DIR))
+	var room := RoomLibrary.new_room()
+	app.pickRoomFile(ProjectSettings.globalize_path(RoomLibrary.DIR.path_join(room.file)))
 	var status := "picking"
 	while status in ["picking", "copying"]:
 		await main.get_tree().create_timer(0.5).timeout
@@ -1350,15 +1384,39 @@ func import_room() -> void:
 	_room_import_running = false
 	main._log("[ENV] Room import: %s" % status)
 	if status == "done":
-		var custom_index: int = main.bg_names.size() + 2
-		main.settings.background_mode = custom_index
-		_save_setting(main._ui_bg_btn, main.background_labels[custom_index])
-		# Reload even if Your Room was already showing.
-		main.environment_manager.apply(&"")
-		apply_background(custom_index)
-		main.ui_controller.show_temporary_status("Room imported", 3.0)
+		RoomLibrary.add(room.id, room.file, RoomLibrary.name_from_file(str(app.roomImportName())))
+		sync_room_backgrounds()
+		set_background(_first_room_background() + RoomLibrary.find(room.id))
+		rename_room()
 	elif status.begins_with("failed:"):
 		main.ui_controller.set_status("Room import failed: " + status.trim_prefix("failed:"))
+
+## Names the room Background shows, typed on Nightfall's keyboard.
+func rename_room() -> void:
+	var room := _selected_room()
+	if room.is_empty():
+		return
+	if _room_name_prompt:
+		_room_name_prompt.finish(false)
+	_room_name_prompt = RoomNamePrompt.new(main, room.name, func(name: String):
+		_room_name_prompt = null
+		RoomLibrary.rename(room.id, name)
+		sync_room_backgrounds()
+		_save_setting(main._ui_bg_btn, main.background_labels[main.settings.background_mode])
+		main.ui_controller.show_temporary_status("Room: %s" % name, 3.0))
+	_room_name_prompt.begin()
+
+## Deletes the room Background shows and goes back to Black.
+func remove_room() -> void:
+	var room := _selected_room()
+	if room.is_empty():
+		return
+	main.settings.background_room = ""
+	set_background(0)
+	RoomLibrary.remove(room.id)
+	sync_room_backgrounds()
+	_save_setting(main._ui_bg_btn, main.background_labels[main.settings.background_mode])
+	main.ui_controller.show_temporary_status("Removed %s" % room.name, 3.0)
 
 func apply_background(bg_mode: int):
 	if "pcvr_test" in main and main.pcvr_test.is_exclusive(): return
@@ -1366,6 +1424,12 @@ func apply_background(bg_mode: int):
 		return
 	_hide_all_backgrounds()
 	var room := EnvironmentManager.room_for_background(bg_mode, main.bg_names.size())
+	if room == EnvironmentManager.CUSTOM:
+		var chosen := _selected_room()
+		if chosen.is_empty():
+			room = &""
+		else:
+			main.environment_manager.set_custom_path(RoomLibrary.path(chosen))
 	main.environment_manager.apply(room)
 	if room != &"":
 		main._sync_comp_background()

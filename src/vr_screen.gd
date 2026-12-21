@@ -72,23 +72,38 @@ func controls_locked() -> bool:
 	return main != null and main.get("settings") != null and main.settings.secondary_screens_locked \
 		and self != main.primary_screen
 
+## A 3D room holds this screen in its place: its grab bar only turns the room,
+## and it has no resizing corners.
+var room_held := false
+
+func move_locked() -> bool:
+	return room_held or controls_locked()
+
 var _controls_lock_applied := false
+var _move_lock_applied := false
 
 ## Turn the pointer targets of the screen's controls off or on to match the lock.
 func sync_controls_lock() -> void:
 	var locked := controls_locked()
-	if locked == _controls_lock_applied: return
+	var move := move_locked()
+	if locked == _controls_lock_applied and move == _move_lock_applied: return
 	_controls_lock_applied = locked
-	var areas: Array = shortcut_areas.values()
+	_move_lock_applied = move
+	var move_areas: Array = []
 	var grab_area = grab_bar.get_node_or_null("Area3D")
-	if grab_area: areas.append(grab_area)
+	_set_area_disabled(grab_area, locked)
 	for handle in corner_handles:
 		var handle_area = handle.get_node_or_null("Area3D")
-		if handle_area: areas.append(handle_area)
-	for area in areas:
-		if not is_instance_valid(area): continue
-		for child in area.get_children():
-			if child is CollisionShape3D: child.set_deferred("disabled", locked)
+		if handle_area: move_areas.append(handle_area)
+	for area in shortcut_areas.values():
+		_set_area_disabled(area, locked)
+	for area in move_areas:
+		_set_area_disabled(area, move)
+
+static func _set_area_disabled(area, disabled: bool) -> void:
+	if not is_instance_valid(area): return
+	for child in area.get_children():
+		if child is CollisionShape3D: child.set_deferred("disabled", disabled)
 
 ## On a sphere cap of the grid (where it goes; see on_sphere() for its shape).
 func on_cap() -> bool:

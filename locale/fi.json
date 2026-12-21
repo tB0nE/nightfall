@@ -303,8 +303,12 @@
 	"Surround": "Tilaääni",
 	"Hear 5.1 or 7.1 sound as speakers around the screen; reconnects.": "Kuule 5.1- tai 7.1-ääni kaiuttimina näytön ympärillä; yhdistää uudelleen.",
 	"Moonlight Streaming for Quest": "Moonlight-striimaus Questille",
-	"Cinema": "Elokuvateatteri",
+	"Red Room": "Punainen sali",
 	"Your Room": "Oma huone",
 	"Import Room": "Tuo huone",
-	"Pick a .glb 3D room on the headset, then choose Background: Your Room.": "Valitse .glb-3D-huone laseilta ja sitten Tausta: Oma huone."
+	"Rename Room": "Nimeä huone uudelleen",
+	"Rename the imported room Background shows.": "Nimeää uudelleen tuodun huoneen, jonka Tausta näyttää.",
+	"Remove Room": "Poista huone",
+	"Delete the imported room Background shows.": "Poistaa tuodun huoneen, jonka Tausta näyttää.",
+	"Add a .glb 3D room from the headset to Background.": "Lisää .glb-3D-huoneen Taustaan."
 }

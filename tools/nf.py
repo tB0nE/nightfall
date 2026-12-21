@@ -8,7 +8,7 @@ The app listens on 127.0.0.1:47950 in dev and debug builds, or with
   nf.py ui                      # visible controls, grouped by panel
   nf.py ui --viewport ui --json
   nf.py press "Settings"        # by text (any case) or node path
-  nf.py select "Background" Cinema
+  nf.py select "Background" "Red Room"
   nf.py text "IPInput" 10.0.0.13 --submit
   nf.py state
   nf.py eval "screens.size()"   # any expression, with main.gd as self

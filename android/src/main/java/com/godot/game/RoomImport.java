@@ -22,10 +22,13 @@ final class RoomImport {
     // idle, picking, copying, done, cancelled, or failed:<reason>; polled by Godot.
     private static volatile String status = "idle";
     private static volatile String destination;
+    // The picked file's name, offered as the room's name.
+    private static volatile String displayName = "";
 
     private RoomImport() {}
 
     static String status() { return status; }
+    static String displayName() { return displayName; }
 
     static void pick(Activity activity, String destinationPath) {
         destination = destinationPath;
@@ -49,6 +52,13 @@ final class RoomImport {
         if (result != Activity.RESULT_OK || uri == null) {
             status = "cancelled";
             return true;
+        }
+        displayName = "";
+        try (android.database.Cursor cursor = activity.getContentResolver().query(
+                uri, new String[] {android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) displayName = cursor.getString(0);
+        } catch (RuntimeException failure) {
+            DiagnosticLog.error("RoomImport", "Could not read the file's name", failure);
         }
         status = "copying";
         new Thread(() -> status = copy(activity, uri, destination), "RoomImport").start();

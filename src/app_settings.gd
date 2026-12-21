@@ -82,6 +82,8 @@ var screen_crt_mode: int = 0
 var bezel_enabled: bool = DEFAULT_BEZEL_ENABLED
 var passthrough_enabled: bool = DEFAULT_PASSTHROUGH_ENABLED
 var background_mode: int = DEFAULT_BACKGROUND_MODE
+## The imported room a room Background shows (RoomLibrary id); "" for none.
+var background_room: String = ""
 var sharpen_mode: int = DEFAULT_SHARPEN_MODE
 var brightness_pct: int = DEFAULT_BRIGHTNESS_PCT
 var contrast_pct: int = DEFAULT_CONTRAST_PCT
@@ -153,6 +155,7 @@ func reset_display() -> void:
 	bezel_enabled = DEFAULT_BEZEL_ENABLED
 	passthrough_enabled = DEFAULT_PASSTHROUGH_ENABLED
 	background_mode = DEFAULT_BACKGROUND_MODE
+	background_room = ""
 	sharpen_mode = DEFAULT_SHARPEN_MODE
 	brightness_pct = DEFAULT_BRIGHTNESS_PCT
 	contrast_pct = DEFAULT_CONTRAST_PCT

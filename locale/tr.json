@@ -303,8 +303,12 @@
 	"Surround": "Surround",
 	"Hear 5.1 or 7.1 sound as speakers around the screen; reconnects.": "5.1 veya 7.1 sesi ekranın çevresindeki hoparlörler gibi duyun; yeniden bağlanır.",
 	"Moonlight Streaming for Quest": "Quest için Moonlight yayını",
-	"Cinema": "Sinema",
+	"Red Room": "Kırmızı Oda",
 	"Your Room": "Odanız",
 	"Import Room": "Oda içe aktar",
-	"Pick a .glb 3D room on the headset, then choose Background: Your Room.": "Başlıkta bir .glb 3B oda seçin, ardından Arka plan: Odanız'ı seçin."
+	"Rename Room": "Odayı yeniden adlandır",
+	"Rename the imported room Background shows.": "Arka Plan'ın gösterdiği içe aktarılmış odayı yeniden adlandırır.",
+	"Remove Room": "Odayı kaldır",
+	"Delete the imported room Background shows.": "Arka Plan'ın gösterdiği içe aktarılmış odayı siler.",
+	"Add a .glb 3D room from the headset to Background.": "Arka Plan'a bir .glb 3D oda ekler."
 }

@@ -52,6 +52,10 @@ func process(delta: float) -> void:
 		unpin("stream ended")
 		return
 	if not main.is_xr_active or not is_instance_valid(main.xr_camera): return
+	# A 3D room holds its screens in place; following would fight it.
+	if main.environment_manager and main.environment_manager.is_holding_screen():
+		unpin("a room holds the screens")
+		return
 	var head: Transform3D = main.xr_camera.global_transform
 	# While a screen is being moved by hand, follow without moving anything, so
 	# the new place is kept relative to the viewer when it's let go.

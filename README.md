@@ -121,7 +121,7 @@ visible while you work.
 
 - Meteor PCVR on Intel GPUs
 - Nightfall Meteor: wider GPU and desktop testing, and a signed Windows installer
-- Environments: a cinema room and your own rooms, without affecting performance
+- Environments: the Red Room cinema and your own rooms, without affecting performance
 - Steam Frame hardware testing and broader client support
 - Refine screen management, layout persistence and browser text selection
 - Hand and finger tracking in PC VR games

@@ -66,7 +66,7 @@ func update(screens: Array, active: bool, grab_bars_enabled: bool,
 		_update_corners(
 			screen,
 			active and ((pointed and (corners_enabled or grab_bars_enabled)) or screen == browser_screen),
-			screen == revealed_screen and corners_enabled and pointed,
+			screen == revealed_screen and corners_enabled and pointed and not screen.move_locked(),
 			grab_bars_enabled and pointed,
 			screen == browser_screen)
 

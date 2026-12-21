@@ -303,8 +303,12 @@
 	"Surround": "Surround",
 	"Hear 5.1 or 7.1 sound as speakers around the screen; reconnects.": "Ouça som 5.1 ou 7.1 como alto-falantes ao redor da tela; reconecta.",
 	"Moonlight Streaming for Quest": "Streaming Moonlight para Quest",
-	"Cinema": "Cinema",
+	"Red Room": "Sala Vermelha",
 	"Your Room": "Sua sala",
 	"Import Room": "Importar sala",
-	"Pick a .glb 3D room on the headset, then choose Background: Your Room.": "Escolha uma sala 3D .glb no headset e depois Fundo: Sua sala."
+	"Rename Room": "Renomear sala",
+	"Rename the imported room Background shows.": "Renomeia a sala importada exibida no Fundo.",
+	"Remove Room": "Remover sala",
+	"Delete the imported room Background shows.": "Apaga a sala importada exibida no Fundo.",
+	"Add a .glb 3D room from the headset to Background.": "Adiciona uma sala 3D .glb ao Fundo."
 }

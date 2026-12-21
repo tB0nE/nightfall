@@ -163,7 +163,11 @@ var grab_snap_candidate: Vector2i = Vector2i(-1, -1)
 # AUTO_TABLE already accounts for it directly in its tier/model picks.
 var passthrough_supported: bool = false
 # Rooms follow the particle backgrounds (EnvironmentManager.room_for_background()).
-var background_labels: Array = ["Black", "Ash", "Snow", "Data", "Cinema", "Your Room"]
+const BASE_BACKGROUND_LABELS: Array = ["Black", "Ash", "Snow", "Data", "Red Room"]
+# Then each imported room by name (SettingsController.sync_room_backgrounds()).
+var background_labels: Array = BASE_BACKGROUND_LABELS.duplicate()
+var _ui_rename_room_btn: Button
+var _ui_remove_room_btn: Button
 var bg_names: Array = ["Ash", "Snow", "Data"]
 var bg_offsets: Array = [Vector3.ZERO, Vector3(0, 10, 0), Vector3(0, -3, 0)]
 var ui_visible: bool = false
@@ -2581,7 +2585,7 @@ func _process(delta):
 		screen_sources.process_secondary_browsers()
 	if is_xr_active:
 		_process_hand_tracking(delta)
-		environment_manager.process()
+		environment_manager.process(delta)
 
 	if DEBUG_RENDER_MODEL_CONTROLLERS:
 		_process_render_model_controllers(delta)

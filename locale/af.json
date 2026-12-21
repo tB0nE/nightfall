@@ -303,8 +303,12 @@
 	"Surround": "Omringklank",
 	"Hear 5.1 or 7.1 sound as speakers around the screen; reconnects.": "Hoor 5.1- of 7.1-klank as luidsprekers rondom die skerm; koppel weer.",
 	"Moonlight Streaming for Quest": "Moonlight-stroming vir Quest",
-	"Cinema": "Teater",
+	"Red Room": "Rooi Kamer",
 	"Your Room": "Jou kamer",
 	"Import Room": "Voer kamer in",
-	"Pick a .glb 3D room on the headset, then choose Background: Your Room.": "Kies 'n .glb 3D-kamer op die headset en kies dan Agtergrond: Jou kamer."
+	"Rename Room": "Hernoem kamer",
+	"Rename the imported room Background shows.": "Hernoem die ingevoerde kamer wat Agtergrond wys.",
+	"Remove Room": "Verwyder kamer",
+	"Delete the imported room Background shows.": "Skrap die ingevoerde kamer wat Agtergrond wys.",
+	"Add a .glb 3D room from the headset to Background.": "Voeg 'n .glb-3D-kamer by Agtergrond."
 }

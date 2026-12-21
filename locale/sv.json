@@ -303,8 +303,12 @@
 	"Surround": "Surround",
 	"Hear 5.1 or 7.1 sound as speakers around the screen; reconnects.": "Hör 5.1- eller 7.1-ljud som högtalare runt skärmen; ansluter igen.",
 	"Moonlight Streaming for Quest": "Moonlight-streaming för Quest",
-	"Cinema": "Biograf",
+	"Red Room": "Röda rummet",
 	"Your Room": "Ditt rum",
 	"Import Room": "Importera rum",
-	"Pick a .glb 3D room on the headset, then choose Background: Your Room.": "Välj ett .glb 3D-rum på headsetet och välj sedan Bakgrund: Ditt rum."
+	"Rename Room": "Byt namn på rum",
+	"Rename the imported room Background shows.": "Byter namn på det importerade rummet som Bakgrund visar.",
+	"Remove Room": "Ta bort rum",
+	"Delete the imported room Background shows.": "Raderar det importerade rummet som Bakgrund visar.",
+	"Add a .glb 3D room from the headset to Background.": "Lägger till ett .glb-3D-rum i Bakgrund."
 }

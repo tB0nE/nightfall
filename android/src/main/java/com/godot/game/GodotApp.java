@@ -147,6 +147,7 @@ public class GodotApp extends GodotActivity {
 		if (activity != null) activity.runOnUiThread(() -> RoomImport.pick(activity, destinationPath));
 	}
 	public static String roomImportStatus() { return RoomImport.status(); }
+	public static String roomImportName() { return RoomImport.displayName(); }
 
 	@Override
 	public void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {

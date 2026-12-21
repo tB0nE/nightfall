@@ -303,8 +303,12 @@
 	"Surround": "环绕声",
 	"Hear 5.1 or 7.1 sound as speakers around the screen; reconnects.": "将 5.1 或 7.1 声音作为屏幕周围的扬声器播放；会重新连接。",
 	"Moonlight Streaming for Quest": "适用于 Quest 的 Moonlight 串流",
-	"Cinema": "影院",
+	"Red Room": "红色影厅",
 	"Your Room": "我的房间",
 	"Import Room": "导入房间",
-	"Pick a .glb 3D room on the headset, then choose Background: Your Room.": "在头显上选择 .glb 3D 房间，然后将背景设为我的房间。"
+	"Rename Room": "重命名房间",
+	"Rename the imported room Background shows.": "重命名背景当前显示的导入房间。",
+	"Remove Room": "删除房间",
+	"Delete the imported room Background shows.": "删除背景当前显示的导入房间。",
+	"Add a .glb 3D room from the headset to Background.": "将 .glb 3D 房间加入背景。"
 }
