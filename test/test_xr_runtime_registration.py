@@ -25,6 +25,19 @@ class RuntimeRegistrationTests(unittest.TestCase):
         self.assertFalse(self.destination.exists())
         self.assertTrue(release(self.journal))
 
+    def test_release_after_reboot_changes_device_number(self):
+        # btrfs subvolumes get a new st_dev after a reboot; the inode stays.
+        import json
+        self.destination.parent.mkdir()
+        self.destination.write_bytes(b'original configuration')
+        self.acquire()
+        record = json.loads(self.journal.read_text())
+        for key in ('owned', 'original'):
+            record[key][0] += 21
+        self.journal.write_text(json.dumps(record))
+        self.assertTrue(release(self.journal))
+        self.assertEqual(self.destination.read_bytes(), b'original configuration')
+
     def test_restore_regular_file_after_restart(self):
         self.destination.parent.mkdir()
         self.destination.write_bytes(b'original configuration')

@@ -91,7 +91,7 @@ pub fn run(socket: Option<PathBuf>) -> i32 {
             .with_icon(egui::IconData { rgba, width: 128, height: 128 }),
         ..Default::default()
     };
-    let window = Window { shared: shared.clone(), runtime, frames: 0, steam_method: None, confirm: None };
+    let window = Window { shared: shared.clone(), runtime, frames: 0, steam_method: None, confirm: None, focused: true };
     let Some(font) = system_font() else {
         eprintln!("Can't open the Setup window: no system font found");
         return 1;
@@ -304,6 +304,8 @@ struct Shared {
     working: Mutex<Option<(Row, String)>>,
     errors: Mutex<Vec<(Row, String)>>,
     restart: AtomicBool,
+    /// A refresh started on focus is still running.
+    refreshing: AtomicBool,
     host_download: Download,
     vda_download: Download,
 }
@@ -656,9 +658,29 @@ struct Window {
     #[cfg_attr(windows, allow(dead_code))]
     steam_method: Option<SteamMethod>,
     confirm: Option<Confirm>,
+    /// Whether the window had focus last frame.
+    focused: bool,
 }
 
 impl Window {
+    /// Coming back to the window rereads what may have changed outside it,
+    /// such as launch options edited in Steam.
+    fn refresh_on_focus(&mut self, ctx: &egui::Context, busy: bool) {
+        let focused = ctx.input(|i| i.viewport().focused).unwrap_or(true);
+        let gained = focused && !self.focused;
+        self.focused = focused;
+        if !gained || busy || self.shared.refreshing.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let shared = self.shared.clone();
+        let repaint = ctx.clone();
+        std::thread::spawn(move || {
+            shared.refresh(true);
+            shared.refreshing.store(false, Ordering::SeqCst);
+            repaint.request_repaint();
+        });
+    }
+
     fn spawn(&self, task: impl FnOnce(&Shared, &tokio::runtime::Handle) + Send + 'static) {
         let shared = self.shared.clone();
         let runtime = self.runtime.clone();
@@ -822,6 +844,7 @@ impl eframe::App for Window {
             ctx.request_repaint_after(Duration::from_millis(150));
         }
         self.screenshot_for_tests(ctx, busy);
+        self.refresh_on_focus(ctx, busy);
         self.confirm_dialog(ctx, &status);
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.add_space(4.0);
