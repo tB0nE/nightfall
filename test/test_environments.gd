@@ -37,6 +37,7 @@ func _initialize() -> void:
 	await process_frame
 	_test_recenter()
 	_test_room_motion()
+	_test_room_sounds()
 	print("All environments tests passed")
 	quit()
 
@@ -474,3 +475,80 @@ func _test_room_name_keys() -> void:
 	prompt.key(KEY_ENTER, 3)
 	assert(saved == ["Red"], str(saved))
 	owner.free()
+
+# A sound packed by tools/pack_room_sounds.py loads with the room, loops and
+# plays: in stereo everywhere, or from its node when placed.
+func _test_room_sounds() -> void:
+	var dir := "user://test_room_sounds"
+	DirAccess.make_dir_recursive_absolute(dir)
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = 8000
+	var samples := PackedByteArray()
+	samples.resize(16000)
+	wav.data = samples
+	wav.save_to_wav(dir + "/hum.wav")
+	var looping := EnvironmentManager.sound_stream(FileAccess.get_file_as_bytes(dir + "/hum.wav"), "audio/wav") as AudioStreamWAV
+	assert(looping != null and looping.loop_mode == AudioStreamWAV.LOOP_FORWARD and looping.loop_end == 8000)
+	assert(EnvironmentManager.sound_stream(PackedByteArray(), "audio/ogg") == null)
+	assert(EnvironmentManager.sound_stream(PackedByteArray([1, 2, 3]), "audio/flac") == null)
+
+	# A room with one triangle, laid out as Blender writes it (each object a
+	# root node), then packed by the tool.
+	var glb := ProjectSettings.globalize_path(dir + "/room.glb")
+	_write_triangle_glb(glb)
+	var tool := ProjectSettings.globalize_path("res://tools/pack_room_sounds.py")
+	var wav_path := ProjectSettings.globalize_path(dir + "/hum.wav")
+	var output := []
+	var code := OS.execute("/usr/bin/python3", [tool, glb, "--add", wav_path, "--volume", "-6"], output, true)
+	assert(code == 0, "pack_room_sounds.py: %s" % [output])
+	code = OS.execute("/usr/bin/python3", [tool, glb, "--add", wav_path, "--at", "1", "0.5", "-2", "--range", "5"], output, true)
+	assert(code == 0, "pack_room_sounds.py: %s" % [output])
+
+	var room := EnvironmentManager.load_custom_room(glb)
+	assert(not room.has("error"), str(room.get("error")))
+	var model: Node3D = room.node
+	root.add_child(model)
+	assert(EnvironmentManager.play_sounds(model, 0.8) == 2)
+	var stereo: AudioStreamPlayer = null
+	var placed: AudioStreamPlayer3D = null
+	var pending: Array = [model]
+	while not pending.is_empty():
+		var node: Node = pending.pop_back()
+		pending.append_array(node.get_children())
+		if node is AudioStreamPlayer:
+			stereo = node
+		elif node is AudioStreamPlayer3D:
+			placed = node
+	assert(stereo != null and is_equal_approx(stereo.volume_db, -6.0) and stereo.autoplay)
+	assert((stereo.stream as AudioStreamWAV).loop_mode == AudioStreamWAV.LOOP_FORWARD)
+	assert(placed != null and is_equal_approx(placed.max_distance, 4.0) and placed.autoplay)
+	assert((placed.get_parent() as Node3D).position.is_equal_approx(Vector3(1, 0.5, -2)))
+	model.free()
+	_remove_tree(dir)
+	print("Room sounds tests passed")
+
+# A .glb with one root node holding one triangle.
+func _write_triangle_glb(path: String) -> void:
+	var points := PackedFloat32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).to_byte_array()
+	var gltf := {"asset": {"version": "2.0", "generator": "test"}, "scene": 0,
+		"scenes": [{"nodes": [0]}], "nodes": [{"name": "Floor", "mesh": 0}],
+		"meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+		"accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+			"min": [0, 0, 0], "max": [1, 1, 0]}],
+		"bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": points.size()}],
+		"buffers": [{"byteLength": points.size()}]}
+	var text := JSON.stringify(gltf).to_utf8_buffer()
+	while text.size() % 4 != 0:
+		text.append(32)
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_32(0x46546C67)
+	file.store_32(2)
+	file.store_32(12 + 8 + text.size() + 8 + points.size())
+	file.store_32(text.size())
+	file.store_32(0x4E4F534A)
+	file.store_buffer(text)
+	file.store_32(points.size())
+	file.store_32(0x004E4942)
+	file.store_buffer(points)
+	file.close()

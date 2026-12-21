@@ -415,6 +415,7 @@ func _set_up_room_model(custom: Node3D, bounds: AABB, triangles: int) -> void:
 	room_root.add_child(custom)
 	_glows = find_glows(custom)
 	var playing := play_animations(custom)
+	var sounds := play_sounds(custom, CUSTOM_ROOM_SCALE)
 	_room_model = custom
 	var settings: Dictionary = markers.settings
 	if settings.has("ambient"):
@@ -437,8 +438,8 @@ func _set_up_room_model(custom: Node3D, bounds: AABB, triangles: int) -> void:
 			"facing": facing, "radius": marker.radius * CUSTOM_ROOM_SCALE, "surfaces": marker.surfaces})
 	_viewer = Vector3.ZERO if _eye_anchored else Vector3(0, 1.2, 0)
 	_light_by_screen(custom)
-	main._log("[ENV] %s: %d triangles, viewer marker %s, %d screen(s), %d glow(s), %d animation(s)" % [
-		custom.name, triangles, "yes" if _eye_anchored else "no", _placements.size(), _glows.size(), playing])
+	main._log("[ENV] %s: %d triangles, viewer marker %s, %d screen(s), %d glow(s), %d animation(s), %d sound(s)" % [
+		custom.name, triangles, "yes" if _eye_anchored else "no", _placements.size(), _glows.size(), playing, sounds])
 
 ## Loads a .glb into {node, bounds, triangles}, or {error}.
 static func load_custom_room(path: String) -> Dictionary:
@@ -453,6 +454,7 @@ static func load_custom_room(path: String) -> Dictionary:
 		if node:
 			node.free()
 		return {"error": "the .glb has no 3D scene"}
+	attach_sounds(node, state)
 	var counted := _measure(node, Transform3D.IDENTITY)
 	if counted.triangles > CUSTOM_MAX_TRIANGLES:
 		node.free()
@@ -848,6 +850,90 @@ static func find_glows(root: Node) -> Array:
 				"range": float(reach) if (reach is float or reach is int) else 3.0,
 				"flicker": clampf(float(amount), 0.0, 1.0) if (amount is float or amount is int) else 0.0})
 	return glows
+
+## Decodes the sounds packed into a room (tools/pack_room_sounds.py) and keeps
+## each on its NF_Sound node as meta "nf_sound_stream". Returns how many.
+static func attach_sounds(root: Node, state: GLTFState) -> int:
+	var views := state.get_buffer_views()
+	var count := 0
+	var pending: Array = [root]
+	while not pending.is_empty():
+		var node: Node = pending.pop_back()
+		pending.append_array(node.get_children())
+		if not String(node.name).to_lower().begins_with("nf_sound"):
+			continue
+		var extras := _extras(node)
+		var view = extras.get("nf_sound_view")
+		if not (view is float or view is int) or int(view) < 0 or int(view) >= views.size():
+			continue
+		var stream := sound_stream(views[int(view)].load_buffer_view_data(state), str(extras.get("nf_sound_mime", "audio/ogg")))
+		if stream:
+			node.set_meta("nf_sound_stream", stream)
+			count += 1
+	return count
+
+## A looping stream from a packed sound's bytes, or null.
+static func sound_stream(bytes: PackedByteArray, mime: String) -> AudioStream:
+	if bytes.is_empty():
+		return null
+	match mime:
+		"audio/ogg":
+			var ogg := AudioStreamOggVorbis.load_from_buffer(bytes)
+			if ogg:
+				ogg.loop = true
+			return ogg
+		"audio/mpeg":
+			var mp3 := AudioStreamMP3.new()
+			mp3.data = bytes
+			mp3.loop = true
+			return mp3 if mp3.get_length() > 0.0 else null
+		"audio/wav":
+			var wav := AudioStreamWAV.load_from_buffer(bytes)
+			if wav:
+				wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+				wav.loop_begin = 0
+				wav.loop_end = int(wav.get_length() * wav.mix_rate)
+			return wav
+	return null
+
+## Starts the room's sounds: NF_Sound nodes with a decoded stream. nf_volume
+## is in dB (0); nf_spatial makes it come from the node, carrying nf_range
+## metres at real size (10), instead of playing everywhere in stereo.
+## Returns how many play.
+static func play_sounds(root: Node, scale: float = 1.0) -> int:
+	var count := 0
+	var pending: Array = [root]
+	while not pending.is_empty():
+		var node: Node = pending.pop_back()
+		pending.append_array(node.get_children())
+		if not node.has_meta("nf_sound_stream"):
+			continue
+		var stream = node.get_meta("nf_sound_stream")
+		if not stream is AudioStream:
+			continue
+		var extras := _extras(node)
+		var volume = extras.get("nf_volume", 0.0)
+		var db := clampf(float(volume), -60.0, 12.0) if (volume is float or volume is int) else 0.0
+		var player: Node
+		if extras.get("nf_spatial", false) == true and node is Node3D:
+			var placed := AudioStreamPlayer3D.new()
+			var reach = extras.get("nf_range", 10.0)
+			placed.max_distance = (float(reach) if (reach is float or reach is int) and reach > 0 else 10.0) * scale
+			placed.unit_size = placed.max_distance / 4.0
+			placed.volume_db = db
+			placed.stream = stream
+			placed.autoplay = true
+			player = placed
+		else:
+			var everywhere := AudioStreamPlayer.new()
+			everywhere.volume_db = db
+			everywhere.stream = stream
+			everywhere.autoplay = true
+			player = everywhere
+		player.name = "Sound"
+		node.add_child(player)
+		count += 1
+	return count
 
 ## Plays every animation in the room, looping, each on its own so they run
 ## together. Returns how many play.

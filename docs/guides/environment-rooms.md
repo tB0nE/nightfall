@@ -3,11 +3,13 @@
 An environment (a "room") is a `.glb` file. The user copies it to the headset,
 imports it in **Settings › Import Room**, gives it a name, and picks it under
 **Background**. Nightfall seats the user in it, puts their screens on the
-room's screens, and lights the room from the picture.
+room's screens, lights the room from the picture, and plays its animations and
+sounds.
 
 This guide is the contract between a room and the app: what to model, what to
 name things, and what the app does with them. Code:
-`src/environment_manager.gd`, `src/shaders/room_screen_light.gdshader`.
+`src/environment_manager.gd`, `src/shaders/room_screen_light.gdshader`; sounds
+are packed by `tools/pack_room_sounds.py`.
 
 Contents:
 
@@ -16,7 +18,7 @@ Contents:
 3. [The seat: `NF_Viewer`](#3-the-seat-nf_viewer)
 4. [Screen slots](#4-screen-slots)
 5. [Lighting](#5-lighting)
-6. [Motion: animation, scrolling, flicker, glows](#6-motion-animation-scrolling-flicker-glows)
+6. [Motion and sound](#6-motion-and-sound)
 7. [Budget](#7-budget)
 8. [Exporting from Blender](#8-exporting-from-blender)
 9. [Testing on the headset](#9-testing-on-the-headset)
@@ -249,9 +251,9 @@ Normal maps, roughness, metallic, clearcoat, sheen, transmission, vertex
 colours and reflections are ignored, and transparency isn't supported yet:
 everything is drawn opaque. Bake the look of these into the base colour.
 
-## 6. Motion: animation, scrolling, flicker, glows
+## 6. Motion and sound
 
-Four ways to make a room move, all cheap enough for the Quest.
+Five ways to bring a room to life, all cheap enough for the Quest.
 
 ### 6.1 Animation
 
@@ -312,6 +314,56 @@ A glow lights `lit` and `baked` materials, facing surfaces most, with no
 shadows. It can be animated: put it on a moving object and the light moves
 with it. For a campfire, use a flickering flame mesh (`nf_flicker`) and a
 flickering `NF_Glow` just above it.
+
+### 6.5 Sound: `NF_Sound`
+
+A room can play looping sounds while it shows: rain on the window, a
+crackling fire, a ship's engine hum. They stop when the room is switched off
+or passthrough comes on.
+
+Blender's exporter can't put sound in a `.glb`, so it's packed in after
+export by `tools/pack_room_sounds.py` (Nightfall repo). The room stays one
+file.
+
+1. In Blender, add an empty named `NF_Sound…` (`NF_Sound_Rain`), with these
+   custom properties:
+
+   | Property | Default | Meaning |
+   |---|---|---|
+   | `nf_sound` | — | The sound file, relative to the exported `.glb`: `audio/rain.ogg` |
+   | `nf_volume` | `0` | dB; `-6` is half as loud |
+   | `nf_spatial` | `false` | `true`: the sound comes from the empty, so it moves as you turn. `false`: it plays everywhere, in stereo, as ambience. |
+   | `nf_range` | `10` | With `nf_spatial`: metres at real size it carries |
+
+2. Export as usual, then pack:
+
+   ```sh
+   python3 pack_room_sounds.py room.glb
+   ```
+
+   Each `NF_Sound`'s file goes into the `.glb`. Run it once per export: it
+   replaces `nf_sound` with the packed data, so a second run finds nothing to
+   pack.
+
+To add a sound without changing the Blender file:
+
+```sh
+python3 pack_room_sounds.py room.glb --add rain.ogg --volume -6
+python3 pack_room_sounds.py room.glb --add fire.ogg --at 1.2 0.3 -2 --range 4
+```
+
+`--at` is in glTF metres (Y up, −Z forward; Blender's X, Z, −Y).
+
+Sounds:
+
+- **Ogg Vorbis** (`.ogg`) is best: small and loops without a gap. MP3 and
+  WAV (16-bit PCM) work too; WAV is large.
+- Make the loop seamless: the end must run straight into the start.
+- Keep it quiet. The stream's own sound plays on top; ambience should sit
+  well under it. Start at `-6` dB and adjust on the headset.
+- Sounds count towards the 64 MB file limit. A 60-second stereo Ogg is about
+  1 MB.
+- Use only sound you made or may use.
 
 ## 7. Budget
 
@@ -430,7 +482,7 @@ Rooms are always upright, and lying down in one works as it is: put
 `NF_Viewer` at the eyes of someone lying on the bed, and leave out the screen
 slots. The user's screens then float wherever they put them, for example
 above them on the ceiling, and move as usual. A bedside lamp is a good
-`NF_Glow`.
+`NF_Glow`, and rain at the window a good `NF_Sound` (§6.5).
 
 Recentering turns the room to the way the user's head faces left or right.
 Looking straight up at the ceiling, that direction is unreliable, so recenter
@@ -449,6 +501,7 @@ while looking along the bed towards its foot, then lie back.
 | `nf_scroll` | material | Texture scroll, `[u, v]` per second |
 | `nf_flicker` | material | Emission flicker, 0–1 |
 | `NF_Glow…` | point light or empty | A glow, up to four (`nf_color`, `nf_strength`, `nf_range`, `nf_flicker`) |
+| `NF_Sound…` | empty | A looping sound, packed by `pack_room_sounds.py` (`nf_sound`, `nf_volume`, `nf_spatial`, `nf_range`) |
 | Animations | file | All play, looping |
 | Directional light | node | The room's sun (the first one only) |
 | `Viewer_Eye…` | empty | Older name for `NF_Viewer` |

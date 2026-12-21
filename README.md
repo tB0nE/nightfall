@@ -57,6 +57,11 @@ for Steam Frame. Install matching Nightfall and Meteor versions.
   detect black bars automatically. Remove a chosen background colour so your
   real room shows through, with optional host wallpaper changes via Meteor.
   See [screen display options](docs/guides/screen-display-options.md).
+- **Environments** - watch from a seat in a 3D room instead of your real one:
+  the built-in Red Room cinema, or your own rooms imported as `.glb` files.
+  Screens sit on the room's own screens, and the picture lights the room. Rooms
+  can animate, flicker and play ambient sound. See
+  [making environments](docs/guides/environment-rooms.md).
 - **Text clipboard sharing** - explicitly copy and paste between browser and
   desktop tabs using the virtual keyboard or keyboard shortcuts. See the
   [clipboard instructions and limitations](docs/guides/controls.md#clipboard).
@@ -121,7 +126,7 @@ visible while you work.
 
 - Meteor PCVR on Intel GPUs
 - Nightfall Meteor: wider GPU and desktop testing, and a signed Windows installer
-- Environments: the Red Room cinema and your own rooms, without affecting performance
+- More built-in environments
 - Steam Frame hardware testing and broader client support
 - Refine screen management, layout persistence and browser text selection
 - Hand and finger tracking in PC VR games
