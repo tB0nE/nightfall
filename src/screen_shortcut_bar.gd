@@ -8,11 +8,13 @@ const ACTION_MENU: StringName = &"menu"
 const ACTION_KEYBOARD: StringName = &"keyboard"
 const ACTION_MIC: StringName = &"mic"
 const ACTION_AI_3D: StringName = &"ai_3d"
+const ACTION_BACKGROUND: StringName = &"background"
 
-const ACTIONS: Array[StringName] = [ACTION_SBS, ACTION_PAD, ACTION_MENU, ACTION_KEYBOARD, ACTION_MIC, ACTION_AI_3D, ACTION_PIN]
-# Three each side of the grab bar, plus a pin on the left while streaming: the PC VR
-# desktop pin in a game, otherwise the screens follow the viewer (WorkspaceFollow).
-const VISIBLE_ACTIONS: Array[StringName] = [ACTION_PIN, ACTION_MIC, ACTION_PAD, ACTION_KEYBOARD, ACTION_SBS, ACTION_AI_3D, ACTION_MENU]
+const ACTIONS: Array[StringName] = [ACTION_SBS, ACTION_PAD, ACTION_MENU, ACTION_KEYBOARD, ACTION_MIC, ACTION_AI_3D, ACTION_PIN, ACTION_BACKGROUND]
+# Three each side of the grab bar, a pin on the left while streaming (the PC VR
+# desktop pin in a game, otherwise the screens follow the viewer:
+# WorkspaceFollow), and Background on the far right.
+const VISIBLE_ACTIONS: Array[StringName] = [ACTION_PIN, ACTION_MIC, ACTION_PAD, ACTION_KEYBOARD, ACTION_SBS, ACTION_AI_3D, ACTION_MENU, ACTION_BACKGROUND]
 const ICONS := {
 	ACTION_PIN: preload("res://src/assets/screen_shortcuts/pin.svg"),
 	ACTION_SBS: preload("res://src/assets/screen_shortcuts/sbs.svg"),
@@ -21,6 +23,7 @@ const ICONS := {
 	ACTION_KEYBOARD: preload("res://src/assets/screen_shortcuts/keyboard.svg"),
 	ACTION_MIC: preload("res://src/assets/screen_shortcuts/mic.svg"),
 	ACTION_AI_3D: preload("res://src/assets/screen_shortcuts/ai3d.svg"),
+	ACTION_BACKGROUND: preload("res://src/assets/screen_shortcuts/background.svg"),
 }
 # Shown at the microphone icon's top right while audio reaches Meteor.
 const LIVE_DOT := preload("res://src/assets/screen_shortcuts/live_dot.svg")
@@ -319,6 +322,14 @@ func invoke(action: StringName) -> void:
 			main.settings_controller.toggle_microphone()
 		ACTION_AI_3D:
 			main.settings_controller.toggle_ai_3d_enabled()
+		ACTION_BACKGROUND:
+			if main.ui_controller.is_background_menu_open():
+				main.ui_controller.close_settings_popup()
+			else:
+				if not main.ui_visible:
+					main._toggle_ui()
+				if main.ui_visible:
+					main.ui_controller.open_background_menu()
 		_:
 			return
 	main._log("[SHORTCUT] Activated %s from primary screen" % String(action))
@@ -424,6 +435,8 @@ func _is_active(action: StringName) -> bool:
 			return main.settings.microphone_enabled
 		ACTION_AI_3D:
 			return main.settings.host.ai_3d_speed != 0
+		ACTION_BACKGROUND:
+			return main.ui_visible and main.ui_controller.is_background_menu_open()
 	return false
 
 func _is_usable(action: StringName) -> bool:
@@ -434,7 +447,7 @@ func _is_usable(action: StringName) -> bool:
 func _mic_live() -> bool:
 	return main.meteor_microphone != null and main.meteor_microphone.is_live()
 
-## The backdrop's size as fractions of the screen width: the six icons plus
+## The backdrop's size as fractions of the screen width: the icons plus
 ## padding. It fits inside the strip, so the composition viewport holds it.
 static func backdrop_size_ratio() -> Vector2:
 	var half_width = absf(_action_x_ratio(ACTION_PIN)) + ICON_SIZE_RATIO * 0.5 + BACKDROP_PAD_RATIO * 2.0
@@ -474,4 +487,6 @@ static func _action_x_ratio(action: StringName) -> float:
 			return near + step
 		ACTION_MENU:
 			return near + step * 2.0
+		ACTION_BACKGROUND:
+			return near + step * 3.0
 	return 0.0

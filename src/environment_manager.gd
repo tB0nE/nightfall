@@ -15,7 +15,7 @@ const ROOM_RENDER_SCALE := 1.0
 # set up exactly like an imported one.
 const RED_ROOM := &"red_room"
 const RED_ROOM_SCENE := "res://src/assets/environments/red_room.glb"
-# The user's own room: a .glb picked in Settings > Import Room. How to make
+# The user's own room: a .glb downloaded or imported in the Background menu. How to make
 # one is in docs/guides/environment-rooms.md. In short:
 #   NF_Viewer (or Viewer_Eye...)       the viewer's eyes; the room is placed so
 #                                      this point is at the head. Its custom
@@ -444,7 +444,7 @@ func _set_up_room_model(custom: Node3D, bounds: AABB, triangles: int) -> void:
 ## Loads a .glb into {node, bounds, triangles}, or {error}.
 static func load_custom_room(path: String) -> Dictionary:
 	if not FileAccess.file_exists(path):
-		return {"error": "no room imported yet (Settings > Import Room)"}
+		return {"error": "the room file is missing (Background > Custom > Import)"}
 	var document := GLTFDocument.new()
 	var state := GLTFState.new()
 	if document.append_from_file(path, state) != OK:

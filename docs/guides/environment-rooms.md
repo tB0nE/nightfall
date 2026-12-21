@@ -1,10 +1,17 @@
 # Making environments for Nightfall
 
-An environment (a "room") is a `.glb` file. The user copies it to the headset,
-imports it in **Settings › Import Room**, gives it a name, and picks it under
-**Background**. Nightfall seats the user in it, puts their screens on the
-room's screens, lights the room from the picture, and plays its animations and
-sounds.
+An environment (a "room") is a `.glb` file. Users get one in the **Background**
+menu (the Display tab's Background button, or the grab bar's right-most
+button):
+
+- **Environments** lists the website's catalogue
+  ([nightfallvr.com/environments](https://nightfallvr.com/environments/)), where
+  rooms are uploaded and approved. Download, then Apply.
+- **Custom** has rooms the user imported from a file on the headset: Import,
+  name it, then Apply.
+
+Nightfall seats the user in it, puts their screens on the room's screens,
+lights the room from the picture, and plays its animations and sounds.
 
 This guide is the contract between a room and the app: what to model, what to
 name things, and what the app does with them. Code:
@@ -409,10 +416,12 @@ Then check:
 
 1. Copy the `.glb` to the headset's `Download` folder, over USB or with
    `adb push my_room.glb /sdcard/Download/`.
-2. In Nightfall, open **Settings › Import Room** and pick the file (open
-   **Downloads** in the picker). Type a name, then press Enter.
-3. Pick the room under **Background**. **Rename Room** and **Remove Room** act
-   on the room selected there.
+2. In Nightfall, open **Background › Custom › Import** and pick the file
+   (open **Downloads** in the picker). Type a name, then press Enter.
+3. Select it and press **Apply**. **Rename** and **Remove** are there too.
+4. To share it, upload it at
+   [nightfallvr.com/environments](https://nightfallvr.com/environments/). Once
+   approved, it appears under **Background › Environments** for everyone.
 
 Check in the headset:
 

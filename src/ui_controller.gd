@@ -33,6 +33,7 @@ var _grid_curve_btn: Button
 var _layout_btn: Button
 var _lock_btn: Button
 var _settings_popup: SettingsOptionPopup
+var background_menu: BackgroundMenu
 var _ambient_gain_btn: Button
 var _layout_popup: PanelContainer
 var _pcvr_page: VBoxContainer
@@ -1270,6 +1271,8 @@ func build_ui():
 	_settings_popup = SettingsOptionPopup.new()
 	_settings_popup.name = "SettingsOptionPopup"
 	overlay.add_child(_settings_popup)
+	background_menu = BackgroundMenu.new(main, main.room_catalogue)
+	overlay.add_child(background_menu)
 
 	# Reserve the toolbar's place in the VBox, but host the real toolbar as a
 	# later sibling of the VBox. Advanced Settings cannot use normal clipping
@@ -2196,6 +2199,16 @@ func _menu_action_target(target: StringName) -> Object:
 
 func close_settings_popup() -> void:
 	if _settings_popup: _settings_popup.close()
+	if background_menu: background_menu.close()
+
+## The Background menu (Basic, Environments, Custom), from the Display tab
+## and the grab bar.
+func open_background_menu() -> void:
+	if _settings_popup: _settings_popup.close()
+	if background_menu: background_menu.open()
+
+func is_background_menu_open() -> bool:
+	return background_menu != null and background_menu.is_open()
 
 func open_virtual_screen_popup(target: VRScreen = null) -> void:
 	if target != null:

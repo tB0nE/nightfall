@@ -1330,6 +1330,25 @@ static func next_background(current: int, count: int) -> int:
 func _first_room_background() -> int:
 	return main.bg_names.size() + 2  # after Red Room
 
+func red_room_background() -> int:
+	return main.bg_names.size() + 1
+
+## The Background index of room `id`, or -1.
+func room_background(id: String) -> int:
+	var index := RoomLibrary.find(id)
+	return _first_room_background() + index if index >= 0 else -1
+
+## Shows room `id` (downloaded or imported) as the background.
+func select_room(id: String) -> void:
+	sync_room_backgrounds()
+	var index := room_background(id)
+	if index >= 0:
+		set_background(index)
+
+## The room Background shows, or {}.
+func background_room_entry() -> Dictionary:
+	return _selected_room()
+
 ## Background lists the built-in backgrounds, then each imported room by name;
 ## the chosen room is kept by id, so importing or removing others keeps it.
 func sync_room_backgrounds() -> void:
@@ -1351,11 +1370,6 @@ func sync_room_backgrounds() -> void:
 		else:
 			main.settings.background_mode = 0
 			main.settings.background_room = ""
-	var selected: bool = main.settings.background_mode >= first
-	for button in [main._ui_rename_room_btn, main._ui_remove_room_btn]:
-		if button:
-			button.disabled = not selected
-			button.modulate.a = 1.0 if selected else 0.3
 
 func _selected_room() -> Dictionary:
 	var index: int = main.settings.background_mode - _first_room_background()
@@ -1365,9 +1379,10 @@ func _selected_room() -> Dictionary:
 var _room_import_running := false
 var _room_name_prompt: RoomNamePrompt = null
 
-# Settings > Import Room: the system file picker (no storage permission),
-# then RoomImport.java copies the .glb into user://rooms/ and the user names it.
-func import_room() -> void:
+# Background > Custom > Import: the system file picker (no storage
+# permission), then RoomImport.java copies the .glb into user://rooms/, it's
+# checked, and the user names it. `done` gets the new room's id.
+func import_room(done: Callable = Callable()) -> void:
 	if _room_import_running or OS.get_name() != "Android":
 		return
 	var app = Engine.get_singleton("JavaClassWrapper").wrap("com.godot.game.GodotApp")
@@ -1384,16 +1399,23 @@ func import_room() -> void:
 	_room_import_running = false
 	main._log("[ENV] Room import: %s" % status)
 	if status == "done":
+		var problem := RoomLibrary.check_glb(RoomLibrary.DIR.path_join(room.file))
+		if not problem.is_empty():
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(RoomLibrary.DIR.path_join(room.file)))
+			main.ui_controller.set_status("Room import failed: " + problem)
+			return
 		RoomLibrary.add(room.id, room.file, RoomLibrary.name_from_file(str(app.roomImportName())))
 		sync_room_backgrounds()
-		set_background(_first_room_background() + RoomLibrary.find(room.id))
-		rename_room()
+		if done.is_valid():
+			done.call(room.id)
+		rename_room(room.id, func(): if done.is_valid(): done.call(room.id))
 	elif status.begins_with("failed:"):
 		main.ui_controller.set_status("Room import failed: " + status.trim_prefix("failed:"))
 
-## Names the room Background shows, typed on Nightfall's keyboard.
-func rename_room() -> void:
-	var room := _selected_room()
+## Names room `id` (default: the one Background shows), typed on
+## Nightfall's keyboard. `done` runs once it's renamed.
+func rename_room(id: String = "", done: Callable = Callable()) -> void:
+	var room := RoomLibrary.get_room(id) if not id.is_empty() else _selected_room()
 	if room.is_empty():
 		return
 	if _room_name_prompt:
@@ -1403,17 +1425,24 @@ func rename_room() -> void:
 		RoomLibrary.rename(room.id, name)
 		sync_room_backgrounds()
 		_save_setting(main._ui_bg_btn, main.background_labels[main.settings.background_mode])
-		main.ui_controller.show_temporary_status("Room: %s" % name, 3.0))
+		main.ui_controller.show_temporary_status("Room: %s" % name, 3.0)
+		if done.is_valid():
+			done.call())
 	_room_name_prompt.begin()
 
-## Deletes the room Background shows and goes back to Black.
-func remove_room() -> void:
-	var room := _selected_room()
+## Deletes room `id` (default: the one Background shows). If it's showing,
+## Background goes back to Black first, which frees the room.
+func remove_room(id: String = "") -> void:
+	var room := RoomLibrary.get_room(id) if not id.is_empty() else _selected_room()
 	if room.is_empty():
 		return
-	main.settings.background_room = ""
-	set_background(0)
+	if main.settings.background_room == room.id:
+		main.settings.background_room = ""
+		set_background(0)
+	var showing := _selected_room()
 	RoomLibrary.remove(room.id)
+	if not showing.is_empty():
+		main.settings.background_room = showing.id
 	sync_room_backgrounds()
 	_save_setting(main._ui_bg_btn, main.background_labels[main.settings.background_mode])
 	main.ui_controller.show_temporary_status("Removed %s" % room.name, 3.0)

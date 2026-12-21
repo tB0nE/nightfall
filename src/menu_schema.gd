@@ -11,7 +11,6 @@ const CHOICE_ACTIONS := {
 	&"toggle_hand_tracking": &"tracking",
 	&"on_ai_3d_cursor_position_toggled": &"cursor_position",
 	&"on_language_pressed": &"language",
-	&"cycle_background": &"background",
 	&"cycle_cursor_mode": &"cursor",
 	&"cycle_steady": &"steady",
 	&"cycle_double_click_mode": &"double_click",
@@ -66,7 +65,7 @@ static func get_tabs() -> Array:
 			{
 				"node_name": &"DispRow2",
 				"options": [
-					_option(&"_ui_bg_btn", "Background", "Black", "Choose the virtual background used when passthrough is off.", TARGET_SETTINGS, &"cycle_background"),
+					_option(&"_ui_bg_btn", "Background", "Black", "Choose the virtual background used when passthrough is off.", TARGET_UI, &"open_background_menu"),
 					_option(&"_ui_ambient_btn", "Ambient", "Off", "Add screen lighting using a fixed, slowly sampled, or live sampled colour.", TARGET_SETTINGS, &"cycle_ambient_mode"),
 					_option(&"_ui_ambient_color_btn", "Colour", "White", "Choose the fixed ambient colour. Available in Static mode only.", TARGET_SETTINGS, &"cycle_ambient_color"),
 					_option(&"_ui_pt_fade_btn", "PT Fade", "Off", "Darken your surroundings in passthrough so the screen stands out.", TARGET_SETTINGS, &"cycle_passthrough_fade"),
@@ -211,15 +210,6 @@ static func get_tabs() -> Array:
 					_option(&"_ui_high_refresh_btn", "High Refresh Rates", "Off", "Offer 200 and 207 Hz. They can glitch the headset.", TARGET_SETTINGS, &"toggle_high_refresh_rates"),
 					_option(&"_ui_host_cursor_btn", "Host Cursor", "Off", "Show or hide the host operating system cursor when supported.", TARGET_SETTINGS, &"toggle_host_cursor"),
 					_option(&"_ui_sharpen_btn", "Sharpen", "Off", "Apply native runtime sharpening to the streamed image.", TARGET_SETTINGS, &"cycle_sharpen_mode"),
-				],
-			},
-			{
-				"node_name": &"SettingsBackgroundRow",
-				"title": "Background",
-				"options": [
-					_option(&"_ui_import_room_btn", "Import Room", "", "Add a .glb 3D room from the headset to Background.", TARGET_SETTINGS, &"import_room", OS.get_name() == "Android"),
-					_option(&"_ui_rename_room_btn", "Rename Room", "", "Rename the imported room Background shows.", TARGET_SETTINGS, &"rename_room"),
-					_option(&"_ui_remove_room_btn", "Remove Room", "", "Delete the imported room Background shows.", TARGET_SETTINGS, &"remove_room"),
 				],
 			},
 			{

@@ -166,8 +166,6 @@ var passthrough_supported: bool = false
 const BASE_BACKGROUND_LABELS: Array = ["Black", "Ash", "Snow", "Data", "Red Room"]
 # Then each imported room by name (SettingsController.sync_room_backgrounds()).
 var background_labels: Array = BASE_BACKGROUND_LABELS.duplicate()
-var _ui_rename_room_btn: Button
-var _ui_remove_room_btn: Button
 var bg_names: Array = ["Ash", "Snow", "Data"]
 var bg_offsets: Array = [Vector3.ZERO, Vector3(0, 10, 0), Vector3(0, -3, 0)]
 var ui_visible: bool = false
@@ -341,6 +339,7 @@ var bg_manager: BackgroundManager
 var composition_panels: CompositionPanelLayers = CompositionPanelLayers.new()
 var composition_environment: CompositionEnvironmentLayer = CompositionEnvironmentLayer.new()
 var environment_manager: EnvironmentManager
+var room_catalogue: RoomCatalogue
 var composition_pointers: CompositionPointerLayers = CompositionPointerLayers.new()
 var composition_controller_rays: CompositionControllerRays = CompositionControllerRays.new()
 var composition_toast: CompositionToast = CompositionToast.new()
@@ -584,7 +583,6 @@ var _ui_mouse_follows_btn: Button
 var _ui_high_refresh_btn: Button
 var _ui_pt_fade_btn: Button
 var passthrough_fade := PassthroughFade.new()
-var _ui_import_room_btn: Button
 var _ui_exit_btn: Button
 var _ui_disconnect_btn: Button
 var _ui_close_btn: Button
@@ -1684,6 +1682,10 @@ func _init_modules():
 	workspace_follow = WorkspaceFollow.new(self)
 	stream_manager = StreamManager.new(self)
 	environment_manager = EnvironmentManager.new(self)
+	RoomCatalogue.clean_partial_downloads()
+	room_catalogue = RoomCatalogue.new()
+	room_catalogue.name = "RoomCatalogue"
+	add_child(room_catalogue)
 	xr_interaction = XRInteraction.new(self)
 	input_handler = InputHandler.new(self)
 	ui_controller = UIController.new(self)

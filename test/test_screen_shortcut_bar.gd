@@ -16,10 +16,10 @@ func _test_layout_order() -> void:
 	var order := ScreenShortcutBar.VISIBLE_ACTIONS
 	for i in order.size() - 1:
 		assert(x.call(order[i]) < x.call(order[i + 1]), "%s left of %s" % [order[i], order[i + 1]])
-	# Three each side, mirrored.
-	for i in 3:
-		assert(x.call(order[i + 1]) < 0.0 and x.call(order[6 - i]) > 0.0)
-		assert(is_equal_approx(-x.call(order[i + 1]), x.call(order[6 - i])))
+	# Four each side, mirrored: the pin on the far left, Background on the far right.
+	for i in 4:
+		assert(x.call(order[i]) < 0.0 and x.call(order[7 - i]) > 0.0)
+		assert(is_equal_approx(-x.call(order[i]), x.call(order[7 - i])))
 	var half_hit = ScreenShortcutBar.HIT_SIZE_RATIO * 0.5
 	var half_bar = ScreenShortcutBar.BAR_WIDTH_RATIO * 0.5
 	assert(x.call(ScreenShortcutBar.ACTION_KEYBOARD) + half_hit < -half_bar)
@@ -27,14 +27,14 @@ func _test_layout_order() -> void:
 	for i in order.size() - 1:
 		assert(x.call(order[i]) + half_hit < x.call(order[i + 1]) - half_hit)
 	# The strip (and its composition viewport) holds the outermost icons.
-	assert(x.call(ScreenShortcutBar.ACTION_MENU) + half_hit <= ScreenShortcutBar.STRIP_WIDTH_RATIO * 0.5)
+	assert(x.call(ScreenShortcutBar.ACTION_BACKGROUND) + half_hit <= ScreenShortcutBar.STRIP_WIDTH_RATIO * 0.5)
 	var px_per_width := ScreenShortcutBar.COMP_VIEWPORT_SIZE.x / ScreenShortcutBar.STRIP_WIDTH_RATIO
 	var px_per_height := ScreenShortcutBar.COMP_VIEWPORT_SIZE.y / ScreenShortcutBar.STRIP_HEIGHT_RATIO
 	assert(absf(px_per_width - px_per_height) / px_per_height < 0.01, "the viewport keeps the strip's aspect")
 	# The dark backdrop covers every icon and fits the strip's viewport.
 	var backdrop := ScreenShortcutBar.backdrop_size_ratio()
 	assert(backdrop.x <= ScreenShortcutBar.STRIP_WIDTH_RATIO and backdrop.y <= ScreenShortcutBar.STRIP_HEIGHT_RATIO)
-	assert(backdrop.x * 0.5 > x.call(ScreenShortcutBar.ACTION_MENU) + ScreenShortcutBar.ICON_SIZE_RATIO * 0.5)
+	assert(backdrop.x * 0.5 > x.call(ScreenShortcutBar.ACTION_BACKGROUND) + ScreenShortcutBar.ICON_SIZE_RATIO * 0.5)
 	assert(backdrop.y > ScreenShortcutBar.ICON_SIZE_RATIO)
 
 func _test_visible_actions() -> void:
@@ -46,6 +46,7 @@ func _test_visible_actions() -> void:
 		ScreenShortcutBar.ACTION_SBS,
 		ScreenShortcutBar.ACTION_AI_3D,
 		ScreenShortcutBar.ACTION_MENU,
+		ScreenShortcutBar.ACTION_BACKGROUND,
 	])
 
 func _test_contextual_reveal_state() -> void:

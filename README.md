@@ -58,7 +58,9 @@ for Steam Frame. Install matching Nightfall and Meteor versions.
   real room shows through, with optional host wallpaper changes via Meteor.
   See [screen display options](docs/guides/screen-display-options.md).
 - **Environments** - watch from a seat in a 3D room instead of your real one:
-  the built-in Red Room cinema, or your own rooms imported as `.glb` files.
+  the built-in Red Room cinema, rooms from the
+  [environment catalogue](https://nightfallvr.com/environments/) downloaded in
+  the headset, or your own `.glb` files.
   Screens sit on the room's own screens, and the picture lights the room. Rooms
   can animate, flicker and play ambient sound. See
   [making environments](docs/guides/environment-rooms.md).
