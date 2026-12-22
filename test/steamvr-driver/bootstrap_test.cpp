@@ -40,6 +40,8 @@ int wmain(int argc,wchar_t **argv) {
     assert(!meteor_bootstrap::parse(duplicate,values));
     auto truncated=valid;truncated.pop_back();assert(!meteor_bootstrap::parse(truncated,values));
     assert(!meteor_bootstrap::parse(setting("PATH","untrusted"),values));
+    // Meteor sends this to a headset that offers finger joints (pcvr-hand-tracking.md).
+    assert(meteor_bootstrap::parse(setting("METEOR_XR_HAND_JOINTS","1"),values) && values.at("METEOR_XR_HAND_JOINTS")=="1");
     assert(!meteor_bootstrap::parse(setting("METEOR_XR_EYE_SIZE",std::string("1\0x",3)),values));
     assert(!meteor_bootstrap::sid(GetCurrentProcess()).empty());
 }

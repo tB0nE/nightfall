@@ -133,6 +133,14 @@ pub(crate) fn start(root:Option<&std::path::Path>) -> io::Result<Broker> {
         let bytes = encode(&[(KEYS[0].into(), "C:\\路径\\tracking.dll".into())]).unwrap();
         assert_eq!(u16::from_le_bytes(bytes[..2].try_into().unwrap()) as usize, KEYS[0].len());
     }
+    /// The driver refuses a whole session over one key it doesn't know, and
+    /// SteamVR then finds no headset (METEOR_XR_HAND_JOINTS, 0.9.3).
+    #[test] fn driver_accepts_every_key_meteor_sends() {
+        let header = include_str!("../../test/steamvr-driver/bootstrap.h");
+        let list = &header[header.find("inline bool allowed(").unwrap()..];
+        let list = &list[..list.find("};").unwrap()];
+        for key in KEYS { assert!(list.contains(&format!("\"{key}\"")), "driver's bootstrap.h doesn't allow {key}"); }
+    }
     #[tokio::test] async fn bootstrap_is_idle_without_a_published_session() {
         tokio::time::timeout(Duration::from_secs(5), async {
             let sid = user_sid().unwrap();

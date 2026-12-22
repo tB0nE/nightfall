@@ -68,7 +68,10 @@ inline bool allowed(const std::string &key) {
         "METEOR_XR_EYE_SIZE","METEOR_XR_EYE_HEIGHT","XRT_COMPOSITOR_NULL_FPS","METEOR_XR_CODEC",
         "METEOR_XR_BITRATE_MBPS","METEOR_XR_ASYNC_DELIVERY","METEOR_XR_TRACKED_SCENE",
         "METEOR_WINDOWS_SESSION_MARKER","METEOR_STEAMVR_READY_FILE","METEOR_STEAMVR_DIRECT",
-        "METEOR_XR_HEADSET_OPTICS","METEOR_XR_CONTROLLERS","METEOR_XR_TOUCH_INPUTS","METEOR_XR_HAPTICS"};
+        "METEOR_XR_HEADSET_OPTICS","METEOR_XR_CONTROLLERS","METEOR_XR_TOUCH_INPUTS","METEOR_XR_HAPTICS",
+        // Keep in step with KEYS in meteor/src/xr_steamvr_windows.rs: one unknown
+        // key refuses the whole session, and SteamVR then finds no headset.
+        "METEOR_XR_HAND_JOINTS"};
     for(auto value:keys)if(key==value)return true;return false;
 }
 inline bool parse(const std::vector<unsigned char> &bytes,std::map<std::string,std::string> &out) {
