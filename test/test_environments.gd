@@ -19,6 +19,7 @@ func _init():
 
 	_test_room_library()
 	_test_room_name_keys()
+	_test_stick_turn()
 
 	# Without an XR session nothing changes, and the screen isn't held.
 	var manager := EnvironmentManager.new(Node3D.new())
@@ -83,7 +84,7 @@ func _stub(source: String) -> Object:
 
 # The centre button turns a room with a seat, and its wall screen, to the new view.
 func _test_recenter() -> void:
-	var main_node: Node3D = _stub("extends Node3D\nvar xr_origin: Node3D\nvar xr_camera: Node3D\nvar primary_screen: Node3D\nvar comp = null\nvar is_xr_active := true\n")
+	var main_node: Node3D = _stub("extends Node3D\nvar xr_origin: Node3D\nvar xr_camera: Node3D\nvar primary_screen: Node3D\nvar comp = null\nvar is_xr_active := true\nfunc _log(_m): pass\n")
 	get_root().add_child(main_node)
 	main_node.xr_origin = Node3D.new()
 	main_node.add_child(main_node.xr_origin)
@@ -115,6 +116,20 @@ func _test_recenter() -> void:
 	assert(main_node.primary_screen.mesh_size.is_equal_approx(Vector2(wide, wide * 1.26 / 2.24)))
 	var facing: Vector3 = main_node.primary_screen.global_transform.basis.z
 	assert(facing.is_equal_approx(Vector3(1, 0, 0)), str(facing))
+	# The picture changes shape (Crop finds 21:9 bars): the app reshapes the
+	# screen, and the room keeps that shape in the slot instead of stretching
+	# it back.
+	main_node.primary_screen.mesh_size = Vector2(wide, wide / 2.4)
+	manager._placements[0].height = 3.0
+	manager.process(0.0)
+	assert(main_node.primary_screen.mesh_size.is_equal_approx(Vector2(wide, wide / 2.4)), str(main_node.primary_screen.mesh_size))
+	# Back to 16:9, now taller than the 3 m slot: as large as fits, still 16:9.
+	main_node.primary_screen.mesh_size = Vector2(4.0, 2.25)
+	manager.process(0.0)
+	var fitted: Vector2 = main_node.primary_screen.mesh_size
+	assert(is_equal_approx(fitted.y, 3.0) and is_equal_approx(fitted.x / fitted.y, 16.0 / 9.0), str(fitted))
+	manager._placements[0].height = 0.0
+	manager.process(0.0)
 	# Dragging the held screen turns the room about the eyes: same distance
 	# and height, new bearing.
 	var before: Vector3 = main_node.primary_screen.global_position
@@ -136,6 +151,8 @@ func _test_recenter() -> void:
 	assert(ray.target_position.is_equal_approx(Vector3(0, 0, -10)), "rays back to 10 m")
 	assert(not manager.is_holding_screen())
 	assert(main_node.primary_screen.global_transform.is_equal_approx(Transform3D()))
+	# The user's own width, in the picture's shape now.
+	assert(main_node.primary_screen.mesh_size.is_equal_approx(Vector2(2.24, 2.24 * 9.0 / 16.0)), str(main_node.primary_screen.mesh_size))
 	# Flat while held; its own curve, grid surface and grab bar come back.
 	assert(main_node.primary_screen.curvature == 2 and main_node.primary_screen.surface == 1)
 	assert(not main_node.primary_screen.room_held)
@@ -552,3 +569,29 @@ func _write_triangle_glb(path: String) -> void:
 	file.store_32(0x004E4942)
 	file.store_buffer(points)
 	file.close()
+
+# The right stick's left/right turns the room smoothly about the viewer:
+# nothing inside the deadzone or for a mostly up/down push (that scrolls),
+# gently near it, fastest at full tilt; right turns the user right.
+func _test_stick_turn() -> void:
+	var full := deg_to_rad(EnvironmentManager.STICK_TURN_DEGREES_PER_SECOND)
+	assert(EnvironmentManager.stick_turn_speed(0.0) == 0.0)
+	assert(EnvironmentManager.stick_turn_speed(EnvironmentManager.STICK_DEADZONE) == 0.0)
+	assert(is_equal_approx(EnvironmentManager.stick_turn_speed(1.0), full))
+	assert(is_equal_approx(EnvironmentManager.stick_turn_speed(-1.0), -full))
+	assert(is_equal_approx(EnvironmentManager.stick_turn_speed(1.5), full), "clamped")
+	assert(EnvironmentManager.stick_turn_speed(0.6, 0.7) == 0.0, "mostly up: a scroll")
+	assert(EnvironmentManager.stick_turn_speed(-0.9, 0.3) < 0.0)
+	var half := EnvironmentManager.stick_turn_speed(0.6)
+	assert(half > 0.0 and half < full * 0.5, "gentle part way")
+	var owner := Node3D.new()
+	var manager := EnvironmentManager.new(owner)
+	manager.room_root = Node3D.new()
+	owner.add_child(manager.room_root)
+	manager._room_anchor = Transform3D(Basis(), Vector3(1, 1.5, 0))
+	manager.turn_by(PI / 2.0)
+	assert(manager._room_anchor.origin.is_equal_approx(Vector3(1, 1.5, 0)), "turns about the viewer")
+	# What was ahead (-Z) is now to the left (-X): the user turned right.
+	assert((manager._room_anchor.basis * Vector3.FORWARD).is_equal_approx(Vector3.LEFT))
+	assert(manager.room_root.transform.is_equal_approx(manager._room_anchor))
+	owner.free()

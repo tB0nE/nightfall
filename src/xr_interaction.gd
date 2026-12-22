@@ -1683,8 +1683,12 @@ func handle_scroll():
 	# Only the Quest controller's stick scrolls. A gamepad's right stick is
 	# already forwarded to the host (or the page) as a gamepad; also scrolling
 	# with it changes weapons in shooters (#60).
-	var right_stick_y = main.right_hand.get_vector2("primary").y if main.right_hand else 0.0
-	var clicks := scroll_clicks(right_stick_y)
+	var right_stick: Vector2 = main.right_hand.get_vector2("primary") if main.right_hand else Vector2.ZERO
+	# In a 3D room, a mostly sideways push turns the room (EnvironmentManager)
+	# rather than scrolling.
+	var rooms = main.get("environment_manager")
+	var turning: bool = rooms != null and rooms.room != &"" and absf(right_stick.x) > absf(right_stick.y)
+	var clicks := 0 if turning else scroll_clicks(right_stick.y)
 	if clicks != 0:
 		if browser_active:
 			browser.scroll(clicks)

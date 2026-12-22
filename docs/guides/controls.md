@@ -13,6 +13,10 @@ app shortcuts to that hand. PCVR games use their own bindings.
 - Right thumbstick Y scrolls. Optional **Grip Scroll** replaces right-click
   with grip-drag scrolling; controller mapping must be off. It is off by default.
 - B toggles the menu and A toggles the keyboard with the default primary hand.
+- In a 3D room (Background › Environments or Custom), pushing the right
+  thumbstick left or right turns the room smoothly around you; your screens
+  stay put unless the room holds them. A push that's mostly up or down still
+  scrolls. Off while controller mapping is on.
 - Right thumbstick click toggles SBS off/on using the last Stretch or Crop mode
   chosen in the menu. It does not cycle between Stretch and Crop.
 - Point at grab bars or corner handles to move or resize screens. Browser

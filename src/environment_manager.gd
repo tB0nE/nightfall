@@ -248,6 +248,50 @@ func turn_to(screen, target: Vector3) -> void:
 	for held in _held:
 		_place(held)
 
+## Turns the room by `angle` radians about the viewer (positive: the room
+## turns left, as if the user turned right). Held screens go with it.
+func turn_by(angle: float) -> void:
+	if room_root == null or is_zero_approx(angle):
+		return
+	_room_anchor = Transform3D(Basis(Vector3.UP, angle) * _room_anchor.basis, _room_anchor.origin)
+	room_root.global_transform = _room_anchor
+	for held in _held:
+		_place(held)
+	if not _held.is_empty() and main.comp:
+		main.comp.update_cylinder_params()
+
+# The right thumbstick's left/right turns the room smoothly (its up/down
+# scrolls), so one controller does everything. Fastest at full tilt, gentle
+# near the middle; a push that's mostly up or down only scrolls.
+const STICK_TURN_DEGREES_PER_SECOND := 60.0
+const STICK_DEADZONE := 0.2
+
+## Radians per second for a stick tilt (`x`, `y` from -1 to 1): right turns
+## the user right. Nothing unless the push is mostly sideways.
+static func stick_turn_speed(x: float, y: float = 0.0) -> float:
+	var tilt := absf(x)
+	if tilt <= STICK_DEADZONE or tilt <= absf(y):
+		return 0.0
+	var amount := (minf(tilt, 1.0) - STICK_DEADZONE) / (1.0 - STICK_DEADZONE)
+	return signf(x) * amount * amount * deg_to_rad(STICK_TURN_DEGREES_PER_SECOND)
+
+func _turn_with_stick(delta: float) -> void:
+	var hand = main.get("right_hand")
+	if hand == null or delta <= 0.0:
+		return
+	# Controller mode makes the stick a gamepad's; the keyboard's trackpad
+	# may be on this hand.
+	var mapper = main.get("controller_mapper")
+	if mapper != null and mapper.is_active():
+		return
+	var keyboard = main.get("virtual_keyboard")
+	if keyboard != null and keyboard.trackpad_active and keyboard._trackpad_hand == hand:
+		return
+	var stick: Vector2 = hand.get_vector2("primary")
+	var speed := stick_turn_speed(stick.x, stick.y)
+	if speed != 0.0:
+		turn_by(speed * delta)
+
 func _anchor_for_room() -> Transform3D:
 	return _current_head_anchor() if _eye_anchored else _floor_anchor()
 
@@ -286,7 +330,10 @@ func _release_screens() -> void:
 			screen.surface = _held[screen].surface
 			screen.placement_radius = _held[screen].get("placement_radius", 0.0)
 			screen.global_transform = _held[screen].transform
-			screen.mesh_size = _held[screen].size
+			# The user's width, in the picture's shape now (it may have
+			# changed while held: a crop, a new resolution).
+			var own: Vector2 = _held[screen].size
+			screen.mesh_size = Vector2(own.x, own.x / held_aspect(_held[screen]))
 			screen.apply_curvature()
 	_held.clear()
 	_restore_rays()
@@ -303,6 +350,7 @@ func _current_head_anchor() -> Transform3D:
 func process(delta: float = 0.0):
 	if room != &"" and room_root != null:
 		_update_lighting(delta)
+		_turn_with_stick(delta)
 	# Loading host state and the startup recenter both happen asynchronously
 	# after the room can first be selected, and screens can be grabbed or
 	# added: keep each held screen in its place, and hold new ones.
@@ -314,6 +362,8 @@ func process(delta: float = 0.0):
 	if _held.size() < mini(_screen_order().size(), _placements.size()):
 		_hold_screens()
 	var moved := false
+	for screen in _held:
+		_follow_picture_shape(screen)
 	for screen in _held:
 		var wanted := _placement_for(screen)
 		if wanted.is_empty():
@@ -656,7 +706,9 @@ func _placement_for(screen) -> Dictionary:
 	else:
 		facing = room_root.global_transform * _viewer - origin
 	var yaw := atan2(facing.x, facing.z) if Vector2(facing.x, facing.z).length() > 0.001 else room_root.global_rotation.y
-	var size := fit_in_slot(_held[screen].size, place.width, place.height)
+	var held: Dictionary = _held[screen]
+	var own_width: float = held.size.x
+	var size := fit_in_slot(Vector2(own_width, own_width / held_aspect(held)), place.width, place.height)
 	var radius: float = place.get("radius", 0.0)
 	return {"transform": Transform3D(Basis(Vector3.UP, yaw), origin), "size": size,
 		"curvature": 2 if radius > 0.0 else 0, "radius": radius}
@@ -671,10 +723,30 @@ static func fit_in_slot(own: Vector2, slot_width: float, slot_height: float) -> 
 		width = slot_height / aspect
 	return Vector2(width, width * aspect)
 
+## The held screen's picture shape (width / height): its own when the room
+## took it, or the latest the app gave it since.
+static func held_aspect(held: Dictionary) -> float:
+	var size: Vector2 = held.size
+	return float(held.get("aspect", size.x / maxf(size.y, 0.001)))
+
+# The app reshapes a screen when its picture changes shape: Crop finding new
+# bars (a film going between 21:9 and 16:9), a new resolution. The room keeps
+# the new shape and fits it in the slot, rather than stretching it back.
+func _follow_picture_shape(screen) -> void:
+	var held: Dictionary = _held[screen]
+	var placed = held.get("placed")
+	if placed == null or screen.mesh_size.is_equal_approx(placed) or screen.mesh_size.y <= 0.0:
+		return
+	var aspect: float = screen.mesh_size.x / screen.mesh_size.y
+	if absf(aspect / held_aspect(held) - 1.0) > 0.002:
+		held.aspect = aspect
+		main._log("[ENV] Held screen reshaped to %.3f:1; fitting it in its slot" % aspect)
+
 func _place(screen) -> void:
 	var wanted := _placement_for(screen)
 	if wanted.is_empty():
 		return
+	_held[screen].placed = wanted.size
 	screen.curvature = wanted.curvature
 	screen.placement_radius = wanted.radius
 	screen.mesh_size = wanted.size

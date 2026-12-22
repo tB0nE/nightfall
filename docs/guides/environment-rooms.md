@@ -497,6 +497,10 @@ Recentering turns the room to the way the user's head faces left or right.
 Looking straight up at the ceiling, that direction is unreliable, so recenter
 while looking along the bed towards its foot, then lie back.
 
+Lying down, it's easier to turn the room with the right thumbstick (push it
+left or right): it turns the room smoothly around the user, and floating
+screens stay where they are.
+
 ## 11. Reference
 
 | Name or property | On | Meaning |
