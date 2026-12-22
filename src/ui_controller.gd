@@ -51,7 +51,7 @@ var _pcvr_telemetry := PCVRTelemetry.new()
 var _pcvr_video := PCVRVideoSettings.new()
 var _desktop_tab_before_pcvr := 0
 var _settings_scroll: ScrollContainer
-var _brand_label: Label
+var _brand_label: RichTextLabel
 # Hidden while Advanced Settings is open, so its page can use the whole menu
 # below the top row: the tab bar, the status line and the grab bar.
 var _settings_hidden_chrome: Array[Control] = []
@@ -1181,7 +1181,7 @@ func switch_tab(tab: int):
 		if is_instance_valid(node):
 			node.visible = tab not in [SETTINGS_TAB, PCVR_PAGE]
 	if _brand_label:
-		_brand_label.text = "PCVR Settings" if tab == PCVR_PAGE else ("Advanced Settings" if tab == SETTINGS_TAB else "Nightfall")
+		BrandTitle.set_text(_brand_label, "PCVR Settings" if tab == PCVR_PAGE else ("Advanced Settings" if tab == SETTINGS_TAB else "Nightfall"))
 	if _bottom_margin:
 		_bottom_margin.custom_minimum_size.y = SETTINGS_BOTTOM_MARGIN_PX if tab == SETTINGS_TAB else MENU_BOTTOM_MARGIN_PX
 	_tab_btn_display.add_theme_color_override("font_color", Color(1, 1, 1, 1.0) if tab == 0 else Color(1, 1, 1, 0.5))
@@ -1235,13 +1235,11 @@ func build_ui():
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(panel)
 
-	var brand = Label.new()
+	var brand = BrandTitle.make("Nightfall", 30)
 	_brand_label = brand
 	brand.name = "Brand"
-	brand.text = "Nightfall"
-	brand.add_theme_font_size_override("font_size", 30)
-	brand.add_theme_color_override("font_color", Color(1, 1, 1, 1))
-	brand.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	brand.fit_content = false
+	brand.clip_contents = false
 	brand.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	brand.anchor_left = 0.0
 	brand.anchor_right = 1.0

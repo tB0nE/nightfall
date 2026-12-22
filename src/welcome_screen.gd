@@ -325,11 +325,8 @@ func build_welcome_screen(parent: Node):
 	top_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	screen.add_child(top_spacer)
 
-	var title = Label.new()
-	title.text = "Nightfall"
-	title.add_theme_font_size_override("font_size", 72)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var title = BrandTitle.make("Nightfall", 72)
+	title.name = "WelcomeTitle"
 	screen.add_child(title)
 
 	var subtitle = Label.new()
