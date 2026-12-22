@@ -36,6 +36,7 @@ tests=(
 	"test/test_screen_notifications.gd"
 	"test/test_physical_clipboard_input.gd"
 	"test/test_clipboard_sharing.gd"
+	"test/test_meteor_version_notice.gd"
 	"test/test_secondary_monitor_surface.gd"
 	"test/test_tab_dragging.gd"
 	"test/test_monitor_packing_admission.gd"

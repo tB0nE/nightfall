@@ -447,6 +447,19 @@ func through_meteor() -> bool:
 	return not _meteor.is_empty() and not _meteor_address.is_empty()
 
 # The HTTPS port Meteor's proxy listens on for this host (what launch/resume use), or 0.
+## Once the stream is up: if this PC's Meteor is older than the app, say so
+## once per Meteor version (after a moment, so connect messages don't hide it).
+func notify_outdated_meteor() -> void:
+	if _meteor.is_empty():
+		return
+	var text := preload("res://src/meteor_version_notice.gd").take(str(_meteor.get("version", "")), AppInfo.version())
+	if text.is_empty():
+		return
+	main._log("[METEOR] Meteor %s is older than this app (%s); telling the user once" % [_meteor.get("version", "?"), AppInfo.version()])
+	await main.get_tree().create_timer(3.0).timeout
+	if main.is_streaming:
+		main.composition_toast.show(text, main.xr_camera, 8.0)
+
 func meteor_https_port() -> int:
 	return int(_meteor.get("ports", {}).get("https", 0))
 
