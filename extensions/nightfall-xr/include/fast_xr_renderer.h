@@ -162,6 +162,9 @@ public:
 			int p_depth_process_stage = 5);
 
 	void upload_overlay(PackedByteArray p_pixels, int p_width, int p_height);
+	// Sample Godot's own stats viewport texture (shared context) instead of
+	// an uploaded copy: reading it back cost ~14 ms once a second.
+	void set_overlay_source(int64_t p_texture_id, bool p_top_down);
 	void set_overlay_visible(bool p_visible);
 	void set_overlay_message_height(int p_height);
 	// Requests a tiny asynchronous sample of the final native left-eye image
@@ -314,6 +317,8 @@ private:
 	GLuint overlay_texture = 0;
 	GLuint overlay_program = 0;
 	bool overlay_has_content = false;
+	GLuint overlay_source_texture = 0;
+	bool overlay_source_top_down = false;
 	bool overlay_visible = false;
 	std::atomic<int> overlay_message_height{0};
 

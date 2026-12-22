@@ -28,6 +28,34 @@ public class GodotApp extends GodotActivity {
 			return null;
 		}
 	}
+	private static WifiManager.WifiLock streamWifiLock;
+	/**
+	 * Holds a low-latency Wi-Fi lock while a stream runs, as Moonlight does.
+	 * Without it Android's background scans take the radio off channel about
+	 * once a minute, freezing the picture for up to a second.
+	 */
+	@androidx.annotation.Keep
+	public static synchronized boolean setStreamWifiLock(boolean held) {
+		try {
+			if (held) {
+				if (streamWifiLock == null) {
+					GodotApp activity = browserActivity.get();
+					if (activity == null) return false;
+					WifiManager wifi = (WifiManager) activity.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+					if (wifi == null) return false;
+					streamWifiLock = wifi.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "nightfall-stream");
+					streamWifiLock.setReferenceCounted(false);
+				}
+				if (!streamWifiLock.isHeld()) streamWifiLock.acquire();
+			} else if (streamWifiLock != null && streamWifiLock.isHeld()) {
+				streamWifiLock.release();
+			}
+			return true;
+		} catch (RuntimeException error) {
+			Log.e("NightfallStream", "Stream Wi-Fi lock unavailable", error);
+			return false;
+		}
+	}
 	@androidx.annotation.Keep
 	public static void stopDisplayPacer(Object pacer) {
 		if (pacer instanceof DisplayPacer) ((DisplayPacer)pacer).stop();
@@ -111,6 +139,20 @@ public class GodotApp extends GodotActivity {
 	public static void browserInputEnabledFor(int id, boolean enabled) { BrowserPrototype.setGamepadInputEnabled(id, enabled); }
 	public static void browserFocus(int id) { BrowserPrototype.focus(id); }
 	private final java.util.Set<String> loggedPadKeys = new java.util.HashSet<>();
+	private static java.lang.ref.WeakReference<GodotApp> current = new java.lang.ref.WeakReference<>(null);
+
+	// Settings > Import Room: Godot starts the picker, then polls the status.
+	public static void pickRoomFile(String destinationPath) {
+		GodotApp activity = current.get();
+		if (activity != null) activity.runOnUiThread(() -> RoomImport.pick(activity, destinationPath));
+	}
+	public static String roomImportStatus() { return RoomImport.status(); }
+	public static String roomImportName() { return RoomImport.displayName(); }
+
+	@Override
+	public void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
+		if (!RoomImport.handle(this, requestCode, resultCode, data)) super.onActivityResult(requestCode, resultCode, data);
+	}
 
 	@Override
 	public boolean dispatchKeyEvent(KeyEvent event) {
@@ -208,6 +250,7 @@ public class GodotApp extends GodotActivity {
 		SplashScreen.installSplashScreen(this);
 		EdgeToEdge.enable(this);
 		super.onCreate(savedInstanceState);
+		current = new java.lang.ref.WeakReference<>(this);
 		appContext = getApplicationContext();
 		browserActivity = new java.lang.ref.WeakReference<>(this);
 		DiagnosticLog.initialize(appContext);
@@ -402,6 +445,51 @@ public class GodotApp extends GodotActivity {
 	// that same Quest 3) and is what's actually distinct per generation.
 	public static String getDeviceModel() {
 		return android.os.Build.DEVICE;
+	}
+
+	// Whether a hardware decoder for this MIME type declares it can decode frames this
+	// size at this rate: 1 yes, 0 no, -1 unknown (no hardware decoder, or the query
+	// failed). PC VR uses it to keep stereo frames within the decoder's throughput.
+	public static int videoDecodeSupported(String mime, int width, int height, double fps) {
+		try {
+			boolean found = false;
+			for (android.media.MediaCodecInfo info : new android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
+				if (info.isEncoder() || !info.isHardwareAccelerated()) continue;
+				for (String type : info.getSupportedTypes()) {
+					if (!type.equalsIgnoreCase(mime)) continue;
+					android.media.MediaCodecInfo.VideoCapabilities video = info.getCapabilitiesForType(type).getVideoCapabilities();
+					if (video == null) continue;
+					found = true;
+					if (video.areSizeAndRateSupported(width, height, fps)) return 1;
+				}
+			}
+			return found ? 0 : -1;
+		} catch (Exception e) {
+			Log.w("Nightfall", "videoDecodeSupported failed: " + e);
+			return -1;
+		}
+	}
+
+	// The hardware decoders for this MIME type and their largest frames, for the PC VR
+	// diagnostics: "c2.qti.avc.decoder 4096x2176; ...", or "none".
+	public static String videoDecoderSummary(String mime) {
+		StringBuilder summary = new StringBuilder();
+		try {
+			for (android.media.MediaCodecInfo info : new android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
+				if (info.isEncoder() || !info.isHardwareAccelerated()) continue;
+				for (String type : info.getSupportedTypes()) {
+					if (!type.equalsIgnoreCase(mime)) continue;
+					android.media.MediaCodecInfo.VideoCapabilities video = info.getCapabilitiesForType(type).getVideoCapabilities();
+					if (video == null) continue;
+					if (summary.length() > 0) summary.append("; ");
+					summary.append(info.getName()).append(' ').append(video.getSupportedWidths().getUpper())
+						.append('x').append(video.getSupportedHeights().getUpper());
+				}
+			}
+		} catch (Exception e) {
+			return "query failed: " + e;
+		}
+		return summary.length() > 0 ? summary.toString() : "none";
 	}
 
 	// One-off diagnostic for the H.264/HEVC hardware decoder dimension limits on this

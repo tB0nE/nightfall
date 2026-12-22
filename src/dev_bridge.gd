@@ -125,7 +125,7 @@ func handle(request: Dictionary) -> Dictionary:
 			if _pacing_probe == null:
 				_pacing_probe = preload("res://src/frame_pacing_probe.gd").new(main)
 				add_child(_pacing_probe)
-			return _pacing_probe.begin(float(request.get("seconds", 60.0)), bool(request.get("buffered", false)), bool(request.get("xr_latch", false)), bool(request.get("xr_owned_latch", false)), bool(request.get("display_paced", false)), float(request.get("warmup", 0.0)), int(request.get("queue_capacity", 2)), bool(request.get("xr_release_clock", false)))
+			return _pacing_probe.begin(float(request.get("seconds", 60.0)), bool(request.get("buffered", false)), bool(request.get("xr_latch", false)), bool(request.get("xr_owned_latch", false)), bool(request.get("display_paced", false)), float(request.get("warmup", 0.0)), int(request.get("queue_capacity", 2)), bool(request.get("xr_release_clock", false)), bool(request.get("two_phase", false)))
 		"pacing_result":
 			return _pacing_probe.result() if _pacing_probe != null else {"ok": false, "error": "No pacing capture"}
 		"pacing_render_cap":

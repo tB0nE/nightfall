@@ -66,6 +66,7 @@ mod tray_macos;
 #[path = "setup_window_macos.rs"]
 mod setup_window;
 mod vda;
+mod vda_tiles;
 mod vda_vulkan;
 mod vda_assets;
 mod vulkan_processing;
@@ -310,7 +311,7 @@ async fn main() {
     } else {
         // Before choosing ports: a second Meteor would find this one's stack busy, pick the
         // next base and so a discovery port of its own, which then can't serve as the lock.
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         take_instance_lock().await;
         let bundled_base = host_view.prepare(&config);
         let sunshine_base = config
@@ -738,12 +739,12 @@ fn sunshine_vdd_probe() -> bool {
 }
 
 /// Held for Meteor's whole life (a restart's exec closes it: O_CLOEXEC).
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 static INSTANCE_LOCK: OnceLock<std::fs::File> = OnceLock::new();
 
 /// Exits if another Meteor of this user runs. A restarted Meteor waits up to ten seconds for
 /// the old one to let go, as it does for the discovery port.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 async fn take_instance_lock() {
     use std::os::fd::AsRawFd;
     let path = config::config_dir().join("meteor.lock");
@@ -768,7 +769,8 @@ async fn take_instance_lock() {
         }
     }
     log::error!("Nightfall Meteor is already running ({} is locked)", path.display());
-    desktop::notify("Nightfall Meteor is already running", "Look for it in the menu bar.").await;
+    let place = if cfg!(target_os = "macos") { "menu bar" } else { "tray" };
+    desktop::notify("Nightfall Meteor is already running", &format!("Look for it in the {place}.")).await;
     exit_now(1);
 }
 

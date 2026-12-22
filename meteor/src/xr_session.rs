@@ -118,7 +118,7 @@ pub(crate) async fn runtime_adapter(
     long_run: bool,
     cancel: tokio::sync::watch::Receiver<bool>,
 ) -> io::Result<()> {
-    runtime_adapter_with_status(root, video, tracking, hz, eye_size, eye_size, long_run, 0, "h264".into(), false, None, cancel, None, None).await
+    runtime_adapter_with_status(root, video, tracking, hz, eye_size, eye_size, long_run, 0, "h264".into(), false, false, None, cancel, None, None).await
 }
 
 pub(crate) async fn runtime_adapter_with_status(
@@ -132,6 +132,7 @@ pub(crate) async fn runtime_adapter_with_status(
     bitrate_mbps: u32,
     codec: String,
     foveated_encoding:bool,
+    hand_joints:bool,
     launch_intent: Option<String>,
     mut cancel: tokio::sync::watch::Receiver<bool>,
     progress: Option<&crate::xr_relay::RuntimeProgress>,
@@ -204,6 +205,10 @@ pub(crate) async fn runtime_adapter_with_status(
     ] {
         command.env(key, value);
     }
+    // The Touch controllers also report the headset's hand joints, so xrizer
+    // builds the game's finger skeleton (pcvr-hand-tracking.md, stage C). Only
+    // when the headset said it sends them: an older one drops NFXK requests.
+    if hand_joints {command.env("NIGHTFALL_XR_HAND_JOINTS","1");}
     // Explicit host-local DEV override only. Never take an executable or args
     // from the headset/control protocol. Missing means the validated demo.
     if let Some(generation)=launch_intent.as_ref() {command.env("NIGHTFALL_XR_LAUNCH_INTENT",generation);}

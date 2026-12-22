@@ -115,7 +115,37 @@ func _test_app_persistence_round_trip() -> void:
 
 	var loaded := AppSettings.new()
 	SettingsPersistence.read_app(config, loaded, true, [0, 6, 7])
-	assert(loaded.balanced_pacing)
+	assert(loaded.balanced_pacing and loaded.frame_pacing == AppSettings.PACING_BALANCED)
+	# Low Latency is saved as such.
+	source.frame_pacing = AppSettings.PACING_LOW_LATENCY
+	var config_latch := ConfigFile.new()
+	SettingsPersistence.write_app(config_latch, source)
+	var loaded_latch := AppSettings.new()
+	SettingsPersistence.read_app(config_latch, loaded_latch, true, [0, 6, 7])
+	assert(loaded_latch.frame_pacing == AppSettings.PACING_LOW_LATENCY)
+	# Saved before 0.9.3 as balanced_pacing = true: Balanced.
+	var old := ConfigFile.new()
+	old.set_value("stream", "balanced_pacing", true)
+	var loaded_old := AppSettings.new()
+	SettingsPersistence.read_app(old, loaded_old, true, [0, 6, 7])
+	assert(loaded_old.frame_pacing == AppSettings.PACING_BALANCED)
+	# Off before 0.9.3 was the old default, and nothing saved is a new
+	# install: both get Low Latency. Off chosen in 0.9.3 stays Off.
+	var old_off := ConfigFile.new()
+	old_off.set_value("stream", "balanced_pacing", false)
+	var loaded_old_off := AppSettings.new()
+	SettingsPersistence.read_app(old_off, loaded_old_off, true, [0, 6, 7])
+	assert(loaded_old_off.frame_pacing == AppSettings.PACING_LOW_LATENCY)
+	var fresh := AppSettings.new()
+	SettingsPersistence.read_app(ConfigFile.new(), fresh, true, [0, 6, 7])
+	assert(fresh.frame_pacing == AppSettings.PACING_LOW_LATENCY)
+	assert(AppSettings.new().frame_pacing == AppSettings.PACING_LOW_LATENCY)
+	source.frame_pacing = AppSettings.PACING_OFF
+	var config_off := ConfigFile.new()
+	SettingsPersistence.write_app(config_off, source)
+	var loaded_off := AppSettings.new()
+	SettingsPersistence.read_app(config_off, loaded_off, true, [0, 6, 7])
+	assert(loaded_off.frame_pacing == AppSettings.PACING_OFF)
 	assert(loaded.android_audio_output == 1)
 	assert(loaded.browser_resolution == 1)
 	assert(not loaded.bezel_enabled)
@@ -275,6 +305,10 @@ func _test_controller_settings_persistence() -> void:
 	loaded.read_settings(legacy)
 	assert(loaded.active)
 	assert(loaded.ctrl_type == ControllerMapper.CtrlType.PAD_ABXY)
+	# A stream that starts with the saved mode on says how to get the pointer back (#125).
+	var notice := loaded.stream_start_text()
+	assert(notice.contains("Controller mode is on"))
+	assert(notice.contains(loaded.toggle_hint()))
 	source.free()
 	loaded.free()
 	owner.free()

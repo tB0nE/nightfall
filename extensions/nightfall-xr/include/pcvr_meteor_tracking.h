@@ -1,6 +1,7 @@
 #pragma once
 #include "pcvr_meteor_wire.h"
 #include "pcvr_meteor_controllers.h"
+#include "pcvr_meteor_hands.h"
 #include <limits>
 
 // Fixed session snapshot: each eye is pose xyz/xyzw relative to VIEW,
@@ -55,6 +56,7 @@ struct MeteorTrackingSample {
     std::array<float, 7> pose{0, 0, 0, 0, 0, 0, 1};
     MeteorHeadsetOptics optics;
     MeteorControllerSample controllers;
+    MeteorHandSample hands;
 };
 class MeteorTrackingWire {
     uint64_t epoch = 0, sequence = 0, last_ns = 0;

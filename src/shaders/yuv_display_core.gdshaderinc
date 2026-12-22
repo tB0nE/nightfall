@@ -356,7 +356,10 @@ void fragment() {
 		COLOR = vec4(texture(depth_guide_texture, tile_uv).rgb, 1.0);
 	} else if (filter_mode > 0 || sharpen > 0.0) {
 		vec3 col = filtered_stream(uv);
-		COLOR = vec4(apply_picture(col), 1.0);
+		// Video is opaque. The welcome menu is not: its picture is drawn
+		// behind it (welcome_background.gdshader), so keep the menu's alpha.
+		float alpha = (yuv_mode > 0) ? 1.0 : texture(main_texture, clamp_to_region(uv)).a;
+		COLOR = vec4(apply_picture(col), alpha);
 	} else if (yuv_mode > 0) {
 		COLOR = vec4(apply_picture(yuv_to_rgb(clamp_to_region(uv))), 1.0);
 	} else {

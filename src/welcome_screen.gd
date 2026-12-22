@@ -7,10 +7,26 @@ var wol_sender: WolSender = WolSender.new()
 var _xr_control: RefCounted
 var app_picker: AppPicker
 var server_picker: RefCounted
+var connection_settings: RefCounted
 var _auto_retry := 0.0
 ## The last server, for start-up (main.gd reads it too).
 var last_connection_path := "user://last_connection.cfg"
 var _auto_suppressed := false
+## The picture behind the welcome menu, and its per-eye map from
+## tools/welcome_stereo.py (null when it has none).
+var background_picture: Texture2D
+var background_stereo_map: Texture2D
+var _background_rect: TextureRect
+var _background_drawn_by_layers := false
+
+## While the screen layers draw the picture themselves, one view per eye
+## (CompositionLayerManager.sync_welcome_backgrounds()), the welcome viewport
+## holds only the menu, over a transparent background.
+func set_background_drawn_by_layers(on: bool) -> void:
+	_background_drawn_by_layers = on
+	if is_instance_valid(_background_rect):
+		_background_rect.visible = not on
+	main.welcome_viewport.transparent_bg = on
 
 func resume_auto_xr() -> void:
 	_auto_suppressed = false
@@ -48,6 +64,7 @@ func process_auto_xr(delta: float) -> void:
 func _init(owner: Node3D):
 	app_picker = AppPicker.new(owner, self)
 	server_picker = preload("res://src/server_picker.gd").new(self)
+	connection_settings = preload("res://src/connection_settings_page.gd").new(self)
 	main = owner
 
 func xr_settings_available() -> bool:
@@ -87,13 +104,23 @@ func build_welcome_ui():
 		"res://src/assets/twilight_of_life.png",
 		"res://src/assets/jungle_twlight.png",
 	]
+	var picture_path: String = twilight_images[randi() % twilight_images.size()]
+	background_picture = load(picture_path)
+	# Made by tools/welcome_stereo.py; without one the picture stays flat.
+	var map_path := picture_path.get_basename() + ".stereo.png"
+	background_stereo_map = load(map_path) if ResourceLoader.exists(map_path) else null
 	var bg = TextureRect.new()
+	bg.name = "WelcomeBackground"
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	bg.texture = load(twilight_images[randi() % twilight_images.size()])
+	bg.texture = background_picture
 	bg.expand_mode = TextureRect.EXPAND_FIT_WIDTH_PROPORTIONAL
 	bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(bg)
+	_background_rect = bg
+	set_background_drawn_by_layers(_background_drawn_by_layers)
+	if main.comp:
+		main.comp.refresh_welcome_backgrounds()
 
 	var screens = Node.new()
 	screens.name = "Screens"
@@ -102,6 +129,7 @@ func build_welcome_ui():
 	build_welcome_screen(screens)
 	build_setup_screen(screens)
 	build_server_screen(screens)
+	connection_settings.build(screens)
 	build_ip_screen(screens)
 	build_pin_screen(screens)
 	app_picker.build(screens)
@@ -297,11 +325,8 @@ func build_welcome_screen(parent: Node):
 	top_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	screen.add_child(top_spacer)
 
-	var title = Label.new()
-	title.text = "Nightfall"
-	title.add_theme_font_size_override("font_size", 72)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var title = BrandTitle.make("Nightfall", 72)
+	title.name = "WelcomeTitle"
 	screen.add_child(title)
 
 	var subtitle = Label.new()
@@ -398,6 +423,24 @@ func build_welcome_screen(parent: Node):
 	connect_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	connect_btn.text = "Connect"
 	buttons.add_child(connect_btn)
+
+	# Which screen a connection to this PC starts on.
+	var settings_btn = Button.new()
+	settings_btn.name = "WelcomeConnectionSettings"
+	settings_btn.custom_minimum_size = Vector2(400, 60)
+	settings_btn.add_theme_font_size_override("font_size", 24)
+	settings_btn.add_theme_color_override("font_color", Color(1, 1, 1, 0.8))
+	settings_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	settings_btn.text = "Select Monitor"
+	settings_btn.visible = false
+	var settings_gap = Control.new()
+	settings_gap.name = "ConnectionSettingsGap"
+	settings_gap.custom_minimum_size = Vector2(0, 10)
+	settings_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	settings_gap.visible = false
+	buttons.add_child(settings_gap)
+	buttons.add_child(settings_btn)
+	settings_btn.pressed.connect(func(): show_welcome_screen("connection"))
 
 	# Nightfall works without a PC too: the browser needs no host.
 	var browser_btn = Button.new()
@@ -831,6 +874,9 @@ func show_welcome_screen(name: String):
 		"server":
 			root.get_node_or_null("ServerScreen").visible = true
 			populate_server_list()
+		"connection":
+			root.get_node_or_null("ConnectionScreen").visible = true
+			connection_settings.refresh()
 		"ip":
 			root.get_node_or_null("IPScreen").visible = true
 		"apps":
@@ -861,6 +907,8 @@ func update_welcome_info():
 	var wol_btn = ws.find_child("WelcomeWol", true, false)
 	var spacer1 = ws.find_child("Spacer1", true, false)
 	var spacer2 = ws.find_child("Spacer2", true, false)
+	var settings_btn = ws.find_child("WelcomeConnectionSettings", true, false)
+	var settings_gap = ws.find_child("ConnectionSettingsGap", true, false)
 
 	var saved_ip_raw = main.get_node("%IPInput").text
 	var saved_ip = main.parse_ip_port(saved_ip_raw)[0]
@@ -890,6 +938,8 @@ func update_welcome_info():
 			if ip_label: ip_label.text = ""
 		if change_btn: change_btn.visible = true
 		if spacer1: spacer1.visible = true
+		if settings_btn: settings_btn.visible = true
+		if settings_gap: settings_gap.visible = true
 		if spacer2: spacer2.visible = true
 		var has_mac = not _get_host_mac(saved_ip).is_empty()
 		if wol_btn: wol_btn.visible = has_mac
@@ -907,6 +957,8 @@ func update_welcome_info():
 		if change_btn: change_btn.visible = true
 		if wol_btn: wol_btn.visible = false
 		if spacer1: spacer1.visible = false
+		if settings_btn: settings_btn.visible = false
+		if settings_gap: settings_gap.visible = false
 		if spacer2: spacer2.visible = true
 
 func reset_connect_button():

@@ -3,6 +3,7 @@ extends Node3D
 var settings: AppSettings = AppSettings.new()
 var screen_image_options: ScreenImageOptions
 var workspace_stability: WorkspaceStability
+var workspace_follow: WorkspaceFollow
 var _ui_crop_btn: Button
 var _ui_host_background_btn: Button
 var _ui_key_btn: Button
@@ -161,7 +162,10 @@ var grab_snap_candidate: Vector2i = Vector2i(-1, -1)
 # no in-app UI disclaimer for this by design; settings_controller.gd's
 # AUTO_TABLE already accounts for it directly in its tier/model picks.
 var passthrough_supported: bool = false
-var background_labels: Array = ["Black", "Ash", "Snow", "Data"]
+# Rooms follow the particle backgrounds (EnvironmentManager.room_for_background()).
+const BASE_BACKGROUND_LABELS: Array = ["Black", "Ash", "Snow", "Data", "Red Room"]
+# Then each imported room by name (SettingsController.sync_room_backgrounds()).
+var background_labels: Array = BASE_BACKGROUND_LABELS.duplicate()
 var bg_names: Array = ["Ash", "Snow", "Data"]
 var bg_offsets: Array = [Vector3.ZERO, Vector3(0, 10, 0), Vector3(0, -3, 0)]
 var ui_visible: bool = false
@@ -190,6 +194,8 @@ var sharpen_labels: Array = ["0%", "10%", "20%", "30%", "40%", "50%", "Runtime",
 var ambient_mode_labels: Array = ["Off", "Static", "Slow", "Live"]
 var ambient_color_labels: Array = ["White", "Warm", "Red", "Green", "Blue", "Purple"]
 var _xr_base_render_scale: float = 1.0
+# The runtime's render-target multiplier before a 3D room halves it.
+var _xr_base_target_multiplier: float = 1.0
 var _xr_render_width: int = 2064
 var _mesh_size: Vector2:
 	get: return primary_screen.mesh_size if primary_screen else Vector2(2.24, 1.26)
@@ -332,10 +338,13 @@ var comp: CompositionLayerManager
 var bg_manager: BackgroundManager
 var composition_panels: CompositionPanelLayers = CompositionPanelLayers.new()
 var composition_environment: CompositionEnvironmentLayer = CompositionEnvironmentLayer.new()
+var environment_manager: EnvironmentManager
+var room_catalogue: RoomCatalogue
 var composition_pointers: CompositionPointerLayers = CompositionPointerLayers.new()
 var composition_controller_rays: CompositionControllerRays = CompositionControllerRays.new()
 var composition_toast: CompositionToast = CompositionToast.new()
 var composition_controller_markers: CompositionControllerMarkers = CompositionControllerMarkers.new()
+var composition_controller_models: CompositionControllerModels = CompositionControllerModels.new()
 var composition_hand_indicators: CompositionHandIndicators = CompositionHandIndicators.new()
 var composition_screen_controls: CompositionScreenControls = CompositionScreenControls.new()
 var _xr_resume_refresh_attempts := 0
@@ -546,6 +555,7 @@ var _ui_primary_btn: Button
 var _ui_quick_start_btn: Button
 var _ui_audio_boost_btn: Button
 var _ui_audio_output_btn: Button
+var _ui_surround_btn: Button
 var _ui_usb_link_btn: Button
 var _ui_hdr_btn: Button
 var _ui_multipath_btn: Button
@@ -556,6 +566,8 @@ var _ui_brightness_btn: Button
 var _ui_contrast_btn: Button
 var _ui_gamma_btn: Button
 var _ui_grip_scroll_btn: Button
+var _ui_button_guide_btn: Button
+var _ui_controller_models_btn: Button
 var _ui_extended_bitrate_btn: Button
 var _ui_ambient_btn: Button
 var _ui_ambient_color_btn: Button
@@ -1183,6 +1195,15 @@ func _update_marker_layers(_delta: float):
 		right_hand_resting,
 		left_hand_resting,
 		_is_using_hands)
+	# The models stay in controller (gamepad) mode: they are the controllers
+	# in hand, not pointers.
+	composition_controller_models.update(
+		settings.controller_models_enabled,
+		comp.in_use and is_xr_active and not _is_using_hands,
+		xr_origin,
+		right_hand,
+		left_hand,
+		_hand_alpha)
 
 func set_comp_grab_bar_color(viewport: SubViewport, color: Color):
 	CompositionLayerManager.set_grab_bar_color(viewport, color)
@@ -1197,7 +1218,8 @@ func _update_grab_bar_layers():
 		DEBUG_COMP_CORNERS,
 		screen_shortcuts.revealed_screen if screen_shortcuts else null,
 		screen_shortcuts.pointed_screen if screen_shortcuts else null,
-		screen_shortcuts.browser_screen if screen_shortcuts else null)
+		screen_shortcuts.browser_screen if screen_shortcuts else null,
+		primary_screen, ControllerKeyGuide.current_keys(self) if comp.in_use else {})
 
 func exit_app():
 	if browser_prototype:
@@ -1278,6 +1300,7 @@ func _on_stream_started():
 	welcome_screen.reset_connect_button()
 	ui_controller.set_disconnect_visible(true)
 	_log("[STREAM] Connection started!")
+	if controller_mapper: controller_mapper.announce_on_stream_start()
 	settings_controller.apply_audio_boost()
 	stream_manager.watch_audio_output()
 	if not comp.in_use:
@@ -1636,11 +1659,33 @@ func _on_session_phase_changed(previous: int, current: int) -> void:
 	])
 	if ui_controller and screen_sources:
 		ui_controller.update_screen_sources()
+	_sync_stream_wifi_lock(current)
+
+var _stream_wifi_lock_held := false
+
+## A low-latency Wi-Fi lock while a stream is up (or coming back): without it
+## Android's background Wi-Fi scans froze the picture about once a minute.
+func _sync_stream_wifi_lock(phase: int) -> void:
+	var want := SessionLifecycle.holds_stream_network(phase)
+	if want == _stream_wifi_lock_held or OS.get_name() != "Android" or not Engine.has_singleton("JavaClassWrapper"):
+		return
+	var app = Engine.get_singleton("JavaClassWrapper").wrap("com.godot.game.GodotApp")
+	if app == null:
+		return
+	_stream_wifi_lock_held = want
+	var ok: bool = app.setStreamWifiLock(want)
+	_log("[NET] Low-latency Wi-Fi lock %s%s" % ["held" if want else "released", "" if ok else " (unavailable)"])
 
 func _init_modules():
 	screen_image_options = ScreenImageOptions.new(self)
 	workspace_stability = WorkspaceStability.new(self)
+	workspace_follow = WorkspaceFollow.new(self)
 	stream_manager = StreamManager.new(self)
+	environment_manager = EnvironmentManager.new(self)
+	RoomCatalogue.clean_partial_downloads()
+	room_catalogue = RoomCatalogue.new()
+	room_catalogue.name = "RoomCatalogue"
+	add_child(room_catalogue)
 	xr_interaction = XRInteraction.new(self)
 	input_handler = InputHandler.new(self)
 	ui_controller = UIController.new(self)
@@ -1692,6 +1737,7 @@ func _init_android_setup():
 			_load_controller_models()
 			if DEBUG_RENDER_MODEL_CONTROLLERS:
 				_setup_render_model_controllers()
+			apply_controller_models_setting()
 		_prepare_fade_materials("right")
 		_prepare_fade_materials("left")
 	settings.host.sbs_mode = clampi(settings.host.sbs_mode, 0, 2)
@@ -2279,6 +2325,8 @@ func _init_xr(interface):
 	else:
 		get_viewport().msaa_3d = Viewport.MSAA_2X
 	_xr_base_render_scale = get_viewport().scaling_3d_scale
+	if interface.has_method("get_render_target_size_multiplier"):
+		_xr_base_target_multiplier = interface.get_render_target_size_multiplier()
 	is_xr_active = true
 	# Godot's own comp-layer/texture bindings (connect_welcome_texture() et al)
 	# only ever run once, here at boot, regardless of whether the OpenXR
@@ -2539,6 +2587,7 @@ func _process(delta):
 		screen_sources.process_secondary_browsers()
 	if is_xr_active:
 		_process_hand_tracking(delta)
+		environment_manager.process(delta)
 
 	if DEBUG_RENDER_MODEL_CONTROLLERS:
 		_process_render_model_controllers(delta)
@@ -2558,6 +2607,7 @@ func _process(delta):
 
 	_process_input_release()
 	_process_xr_surface_refresh()
+	if is_streaming: settings_controller.process_surround()
 	# Resolve controller rest/wake before selecting the pointer and drawing
 	# beams, so a pickup takes effect in this frame rather than the next.
 	_process_controller_fade(delta)
@@ -2569,6 +2619,8 @@ func _process(delta):
 		pcvr_test.process(0.0)
 		return
 	xr_interaction.handle_scroll()
+	# Pinned: the workspace follows the viewer before its layers are updated.
+	if workspace_follow: workspace_follow.process(delta)
 	# Without OpenXR (--nf-no-xr, desktop testing) there are no composition
 	# layers to update.
 	if comp:
@@ -2798,7 +2850,7 @@ func _process_hand_tracking(_delta):
 				left_hand_raycast.transform = Transform3D.IDENTITY
 				left_hand_raycast.enabled = true
 			_log("[INPUT] Controllers active, showing controller models")
-			_set_controller_models_visible(true)
+			apply_controller_models_setting()
 
 	if _is_using_hands:
 		var right_tracker = XRServer.get_tracker("/user/hand_tracker/right")
@@ -2831,6 +2883,7 @@ func _process_button_input():
 	var trackpad_blocked: bool = virtual_keyboard != null and (virtual_keyboard.trackpad_active or virtual_keyboard.thumbstick_exit_flag)
 	for action in primary_controller_shortcuts.poll(side, menu, keyboard, stick, other_stick, blocked, trackpad_blocked):
 		screen_shortcuts.invoke(action)
+	_process_reset_hold()
 	if not stick and virtual_keyboard: virtual_keyboard.thumbstick_exit_flag = false
 	if _startup_reposition >= 0 and is_xr_active:
 		match _startup_reposition:
@@ -2842,6 +2895,26 @@ func _process_button_input():
 			2:  # Position screen in front of user
 				_reposition_screen_and_ui(true)
 				_startup_reposition = -1
+
+## Hold left ☰ for RESET_HOLD_SEC to reset the workspace (#121). Not in
+## controller mode, where the button is the game's Back.
+const RESET_HOLD_SEC := 1.0
+var _reset_hold_since := -1.0
+var _reset_hold_fired := false
+
+func _process_reset_hold() -> void:
+	var held: bool = left_hand != null and not _is_using_hands and left_hand.is_button_pressed("menu_button") \
+		and not (controller_mapper != null and controller_mapper.is_active())
+	if not held:
+		_reset_hold_since = -1.0
+		_reset_hold_fired = false
+		return
+	var now := Time.get_ticks_msec() / 1000.0
+	if _reset_hold_since < 0.0:
+		_reset_hold_since = now
+	elif not _reset_hold_fired and now - _reset_hold_since >= RESET_HOLD_SEC:
+		_reset_hold_fired = true
+		if workspace_stability: workspace_stability.reset_to_viewer()
 
 func reset_primary_shortcuts() -> void:
 	primary_controller_shortcuts.reset()
@@ -3097,6 +3170,7 @@ func _notification(what):
 		state_manager.save_state()
 		video_presentation.shutdown()
 	elif what == NOTIFICATION_APPLICATION_PAUSED:
+		if workspace_stability: workspace_stability.log_primary("Paused")
 		if clipboard_sharing: clipboard_sharing.cancel()
 		# Keep Meteor's owned game/transport alive during headset handoffs.
 		var preparing_xr := welcome_screen != null and welcome_screen.retains_xr_lease_during_timing_transition()
@@ -3116,6 +3190,9 @@ func _notification(what):
 		if xr_interaction:
 			xr_interaction.set_application_suspended(false)
 		_schedule_xr_surface_refresh("application resumed")
+		if workspace_stability:
+			workspace_stability.log_primary("Resumed")
+			workspace_stability.note_resumed()
 
 func _input(event):
 	if pcvr_handover.menu_only:
@@ -3195,6 +3272,9 @@ func _anchor_to_primary(node: Node3D, offset: Vector3, rot_y: float, rot_x: floa
 	node.global_position = primary_screen.global_position + primary_screen.global_transform.basis * offset
 	node.rotation.y = primary_screen.global_rotation.y + rot_y
 	node.rotation.x = rot_x
+	node.rotation.z = 0.0 # Moving the whole workspace can leave it rolled.
+	if is_instance_valid(xr_camera):
+		ReachLimit.pull_in(node, xr_camera.global_position)
 
 func set_primary_screen(s: VRScreen) -> void:
 	if s == primary_screen or not screens.has(s):
@@ -3226,16 +3306,31 @@ func set_primary_screen(s: VRScreen) -> void:
 func _set_ui_position():
 	if not is_xr_active:
 		return
+	_place_ui_panel()
+
+# The menu opens beside the user, never out of reach: 2.16 m screens put it
+# about 1.8 m away, but a far screen (a 3D room's wall) would carry it off.
+const UI_MAX_REACH := 2.5
+# The usual menu spot, relative to the head: left of and below the default
+# screen 2.16 m ahead, 0.8 m in front of it.
+const UI_HEAD_OFFSET := Vector3(-1.0, -0.5, -1.36)
+
+func _place_ui_panel() -> void:
 	if _ui_has_saved_offset:
 		_anchor_to_primary(ui_panel_3d, _ui_saved_offset, _ui_saved_rot_y, _ui_saved_rot_x)
 	else:
-		var offset = Vector3(-1.0, -0.5, 0.8)
-		ui_panel_3d.global_position = primary_screen.global_position + primary_screen.global_transform.basis * offset
-		var cam_pos = xr_camera.global_position
-		var to_cam = (cam_pos - ui_panel_3d.global_position).normalized()
-		ui_panel_3d.rotation.y = atan2(to_cam.x, to_cam.z)
-		ui_panel_3d.rotation.x = -0.15
-		_save_ui_offset()
+		ui_panel_3d.global_position = primary_screen.global_position + primary_screen.global_transform.basis * Vector3(-1.0, -0.5, 0.8)
+	var cam_pos: Vector3 = xr_camera.global_position
+	var reachable: bool = ui_panel_3d.global_position.distance_to(cam_pos) <= UI_MAX_REACH
+	if reachable and _ui_has_saved_offset:
+		return
+	if not reachable:
+		ui_panel_3d.global_position = cam_pos + Basis(Vector3.UP, xr_camera.global_rotation.y) * UI_HEAD_OFFSET
+	var to_cam: Vector3 = (cam_pos - ui_panel_3d.global_position).normalized()
+	ui_panel_3d.rotation.y = atan2(to_cam.x, to_cam.z)
+	ui_panel_3d.rotation.x = -0.15
+	ui_panel_3d.rotation.z = 0.0
+	_save_ui_offset()
 
 func _save_ui_offset():
 	var scr_basis = primary_screen.global_transform.basis.inverse()
@@ -3253,16 +3348,7 @@ func _set_ui_visible(vis: bool):
 	if area:
 		area.process_mode = Node.PROCESS_MODE_INHERIT if vis else Node.PROCESS_MODE_DISABLED
 	if is_xr_active and vis:
-		if _ui_has_saved_offset:
-			_anchor_to_primary(ui_panel_3d, _ui_saved_offset, _ui_saved_rot_y, _ui_saved_rot_x)
-		else:
-			var offset = Vector3(-1.0, -0.5, 0.8)
-			ui_panel_3d.global_position = primary_screen.global_position + primary_screen.global_transform.basis * offset
-			var cam_pos = xr_camera.global_position
-			var to_cam = (cam_pos - ui_panel_3d.global_position).normalized()
-			ui_panel_3d.rotation.y = atan2(to_cam.x, to_cam.z)
-			ui_panel_3d.rotation.x = -0.15
-			_save_ui_offset()
+		_place_ui_panel()
 	elif is_xr_active:
 		_save_ui_offset()
 
@@ -3346,9 +3432,12 @@ func _reset_positions():
 	if virtual_keyboard:
 		virtual_keyboard.reset_position()
 	_reposition_screen_and_ui()
+	if environment_manager:
+		environment_manager.recenter()
 	state_manager.save_state()
 
 func _load_controller_models():
+	_mesh_controller_models_loaded = true
 	var left_scene = load("res://models/controllers/MetaQuestTouchPlus_Left.fbx")
 	var right_scene = load("res://models/controllers/MetaQuestTouchPlus_Right.fbx")
 	if left_scene:
@@ -3363,6 +3452,16 @@ func _load_controller_models():
 		right_model.scale = Vector3(1.0, 1.0, 1.0)
 		right_model.rotation = Vector3(0, PI, 0)
 		_apply_controller_textures(right_model, false)
+
+## Mesh (projection) mode's models: the Controller Models setting switches
+## them, as it does the composition-layer ones (composition_controller_models.gd).
+func apply_controller_models_setting() -> void:
+	# Hiding them hides every other child of the hands too (rays excepted),
+	# so only where they were loaded.
+	if _mesh_controller_models_loaded:
+		_set_controller_models_visible(settings.controller_models_enabled and not _is_using_hands)
+
+var _mesh_controller_models_loaded := false
 
 func _set_controller_models_visible(visible_state: bool):
 	_set_hand_local_model_visible(right_hand, visible_state)

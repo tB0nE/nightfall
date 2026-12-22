@@ -55,8 +55,10 @@ The current maintenance pass does not implement new issue fixes.
 
 ## Deferred work
 
-- Environments: draft [PR #65](https://github.com/tB0nE/nightfall/pull/65), not
-  merged or part of the intended release. Rebase/review the design before resuming.
+- Environments: [PR #65](https://github.com/tB0nE/nightfall/pull/65) is merged
+  into `release/0.9.3` and finished there (slots, screen light, motion, sound,
+  named imports, the built-in Red Room). The room format is in
+  [making environments](../../guides/environment-rooms.md).
 - Compatibility Linux browser: preserved on `codex/quest-linux-browser-spike`.
   `codex/meteor-depth-fusion-spike` points to the same checkpoint, not a separate
   current fusion implementation. GPU/XR coexistence, packaging, lifecycle,

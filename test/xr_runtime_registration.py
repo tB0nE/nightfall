@@ -20,6 +20,15 @@ def _identity(path):
         return None
 
 
+def same_file(current, recorded):
+    """Whether an identity matches a journaled one.
+
+    Compares the inode only: btrfs subvolumes (Fedora Atomic, Bazzite) get a
+    new st_dev after a reboot, which would make every entry look edited.
+    """
+    return current is not None and recorded is not None and current[-1] == recorded[-1]
+
+
 def _save(journal, record):
     temporary = journal.with_name(journal.name + '.tmp')
     with temporary.open('w', encoding='utf-8') as output:
@@ -74,7 +83,7 @@ def release(journal):
     destination, backup, temporary = (Path(record[key]) for key in
                                       ('destination', 'backup', 'temporary'))
     current = _identity(destination)
-    if current == record['owned']:
+    if same_file(current, record['owned']):
         try:
             unchanged = hashlib.sha256(destination.read_bytes()).hexdigest() == record.get('digest')
         except OSError:
@@ -85,9 +94,9 @@ def release(journal):
         current = None
     if current is None and _identity(backup) is not None:
         backup.rename(destination)
-    elif current is not None and current != record['original']:
+    elif current is not None and not same_file(current, record['original']):
         return False
-    if _identity(temporary) == record['owned']:
+    if same_file(_identity(temporary), record['owned']):
         temporary.unlink()
     journal.unlink()
     return True

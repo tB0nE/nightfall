@@ -5,7 +5,10 @@ func _init():
 	assert(h264 == StreamPackingBudget.options(5,false,Vector2i(2560,1440)), "H.264+ must not change the spatial budget")
 	var hevc := StreamPackingBudget.options(1,false)
 	assert(h264.nf_max_axis == 4032 and hevc.nf_max_axis == 8192)
-	assert(StreamPackingBudget.options(1,true).nf_max_pixels == 1920*1080, "Preserve the existing Quest 2 policy")
+	assert(StreamPackingBudget.options(1,true).nf_max_pixels == 2*1920*1080, "Quest 2 fits two 1080p screens (#72)")
+	assert(StreamPackingBudget.options(0,true).nf_max_pixels == 2*1920*1080, "Quest 2's H.264 budget is the same")
+	assert(StreamPackingBudget.options(1,true).nf_max_axis == 4096, "Quest 2's HEVC decoder stops at 4096 a side")
+	assert(StreamPackingBudget.options(0,true).nf_max_axis == 4032, "Quest 2 keeps the H.264 axis")
 	var plan := {"packing_budget_version":1,"packing_fits":true,"frame_size":[2560,2880]}
 	assert(StreamPackingBudget.full_size_fits(plan,h264))
 	plan.frame_size = [5120,1440]

@@ -55,15 +55,18 @@ extern "C" __global__ void vda_clear(unsigned int* flag)
 // Pixel centres map as in cv2.resize: src = (dst + 0.5) * scale - 0.5, with
 // out-of-range taps clamped to the edge. No clamping of the result: the
 // reference resizes float images, which keeps the cubic overshoot.
+// Reads only columns crop_x..crop_x + crop_width (the whole frame, or one
+// of the 2x detail tiles), as if they were the whole image.
 extern "C" __global__ void vda_resize_normalize(
     const float* __restrict__ src, int src_width, int src_height,
+    int crop_x, int crop_width,
     int width, int height, float* __restrict__ out)
 {
     int x = blockIdx.x * blockDim.x + threadIdx.x;
     int y = blockIdx.y * blockDim.y + threadIdx.y;
     if (x >= width || y >= height) return;
 
-    float fx = ((float)x + 0.5f) * ((float)src_width / (float)width) - 0.5f;
+    float fx = ((float)x + 0.5f) * ((float)crop_width / (float)width) - 0.5f;
     float fy = ((float)y + 0.5f) * ((float)src_height / (float)height) - 0.5f;
     int ix = (int)floorf(fx), iy = (int)floorf(fy);
     float wx[4], wy[4];
@@ -71,7 +74,7 @@ extern "C" __global__ void vda_resize_normalize(
     cubic_weights(fy - (float)iy, wy);
     int cols[4], rows[4];
     for (int k = 0; k < 4; ++k) {
-        cols[k] = min(max(ix - 1 + k, 0), src_width - 1);
+        cols[k] = crop_x + min(max(ix - 1 + k, 0), crop_width - 1);
         rows[k] = min(max(iy - 1 + k, 0), src_height - 1);
     }
     int src_plane = src_width * src_height;

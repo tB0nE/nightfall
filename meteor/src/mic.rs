@@ -106,6 +106,9 @@ impl Names {
 #[cfg(target_os = "linux")]
 static NAMES: std::sync::OnceLock<Names> = std::sync::OnceLock::new();
 
+/// Why the microphone is off, for Meteor's menu (#124); unset while it works.
+pub static UNAVAILABLE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
 #[cfg(target_os = "linux")]
 fn names() -> &'static Names {
     NAMES.get_or_init(|| Names::for_port(crate::config::DEFAULT_DISCOVERY_PORT + 2))
@@ -157,6 +160,7 @@ impl Mic {
             Ok(device) => device,
             Err(err) => {
                 log::warn!("Microphone passthrough is off: {err}");
+                let _ = UNAVAILABLE.set(err);
                 return None;
             }
         };
@@ -166,6 +170,7 @@ impl Mic {
                 Ok(socket) => socket,
                 Err(err) => {
                 log::warn!("Microphone passthrough is off: can't listen on UDP {port}: {err}");
+                let _ = UNAVAILABLE.set(format!("can't listen on UDP {port}"));
                 return None;
                 }
             },
@@ -450,11 +455,14 @@ fn seq_before(a: u32, b: u32) -> bool {
 /// Meteor writes PCM into and links to the device with `pw-link`. Measured
 /// at about 8 ms from write to recorder (2026-10-03).
 ///
-/// Fallback: `module-pipe-source`, which needs only `pactl` but whose rate
+/// Without `pactl` (PipeWire without the PulseAudio tools), `pw-cli` makes
+/// the same null sink.
+///
+/// Last resort: `module-pipe-source`, which needs only `pactl` but whose rate
 /// control holds about 260 ms of audio.
 struct VirtualMic {
     #[cfg(target_os = "linux")]
-    module: String,
+    owner: Owner,
     #[cfg(target_os = "linux")]
     feed: Feed,
     #[cfg(windows)]
@@ -469,6 +477,25 @@ struct VirtualMic {
     _stop: std::sync::mpsc::Sender<()>,
 }
 
+/// What made the device, and so how to remove it.
+#[cfg(target_os = "linux")]
+enum Owner {
+    /// A `pactl` module index.
+    Pactl(String),
+    /// A lingering node made by `pw-cli`, removed by name.
+    PwCli,
+}
+
+#[cfg(target_os = "linux")]
+impl Owner {
+    fn remove(&self) {
+        match self {
+            Owner::Pactl(module) => unload(module),
+            Owner::PwCli => destroy_node(&names().source),
+        }
+    }
+}
+
 #[cfg(target_os = "linux")]
 enum Feed {
     PwCat { child: std::process::Child, stdin: std::process::ChildStdin },
@@ -481,49 +508,81 @@ impl VirtualMic {
     fn create() -> Result<VirtualMic, String> {
         // A device left behind by a crashed Meteor would otherwise appear twice.
         remove_stale_modules();
-        match Self::create_linked() {
+        let linked = match Self::create_linked() {
             Ok(mic) => return Ok(mic),
-            Err(err) => log::warn!("Low-latency microphone device unavailable ({err}); using a pipe source (adds ~260 ms)"),
-        }
-        Self::create_pipe()
+            Err(err) => err,
+        };
+        log::warn!("Low-latency microphone device unavailable ({linked}); using a pipe source (adds ~260 ms)");
+        Self::create_pipe().map_err(|pipe| format!("{linked}; {pipe}"))
     }
 
-    fn create_linked() -> Result<VirtualMic, String> {
+    /// pw-cat writing raw 48 kHz mono s16 from stdin, as a node with `props`.
+    fn spawn_pw_cat(props: &str) -> Result<(std::process::Child, std::process::ChildStdin), String> {
         use std::process::{Command, Stdio};
-        let module = pactl_load(&[
+        let mut child = Command::new("pw-cat")
+            .args(["--playback", "--raw", "--format", "s16", "--rate", "48000", "--channels", "1", "--latency", "10ms"])
+            .args(["-P", &format!("{{ {props} }}"), "-"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|err| format!("can't run pw-cat: {err}"))?;
+        let stdin = child.stdin.take().expect("piped stdin");
+        set_nonblocking(&stdin);
+        Ok((child, stdin))
+    }
+
+    /// The null sink apps record from: by `pactl`, else by `pw-cli`.
+    fn create_null_source() -> Result<Owner, String> {
+        let pactl = match pactl_load(&[
             "module-null-sink",
             &format!("sink_name={}", names().source),
             "media.class=Audio/Source/Virtual",
             "channel_map=mono",
             "rate=48000",
             &format!("sink_properties='{}'", names().device_props()),
-        ])?;
-        let mut child = match Command::new("pw-cat")
-            .args(["--playback", "--raw", "--format", "s16", "--rate", "48000", "--channels", "1", "--latency", "10ms"])
-            .args([
-                "-P",
-                &format!(
-                    "{{ node.name = {} node.description = \"{} feed\" \
-                     node.autoconnect = false node.dont-fallback = true }}",
-                    names().feed,
-                    names().description
-                ),
-                "-",
-            ])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-        {
-            Ok(child) => child,
+        ]) {
+            Ok(module) => return Ok(Owner::Pactl(module)),
+            Err(err) => err,
+        };
+        if !pactl.starts_with("can't run pactl") {
+            return Err(pactl);
+        }
+        let props = format!(
+            "{{ factory.name = support.null-audio-sink node.name = {} node.description = \"{}\" \
+             media.class = Audio/Source/Virtual audio.position = [ MONO ] audio.rate = 48000 \
+             device.icon_name = audio-input-microphone object.linger = true }}",
+            names().source,
+            names().description
+        );
+        let output = std::process::Command::new("pw-cli")
+            .args(["create-node", "adapter", &props])
+            .output()
+            .map_err(|err| format!("{pactl}; can't run pw-cli ({err})"))?;
+        // pw-cli reports a failed create on stdout and still exits 0.
+        let text = String::from_utf8_lossy(&output.stdout);
+        if !output.status.success() || text.contains("Error") || text.contains("error") {
+            return Err(format!("{pactl}; pw-cli create-node failed: {}", text.trim()));
+        }
+        log::info!("Made the microphone device with pw-cli ({pactl})");
+        Ok(Owner::PwCli)
+    }
+
+    fn create_linked() -> Result<VirtualMic, String> {
+        use std::process::{Command, Stdio};
+        let owner = Self::create_null_source()?;
+        let (child, stdin) = match Self::spawn_pw_cat(&format!(
+            "node.name = {} node.description = \"{} feed\" node.autoconnect = false node.dont-fallback = true",
+            names().feed,
+            names().description
+        )) {
+            Ok(feed) => feed,
             Err(err) => {
-                unload(&module);
-                return Err(format!("can't run pw-cat: {err}"));
+                owner.remove();
+                return Err(err);
             }
         };
-        let stdin = child.stdin.take().expect("piped stdin");
-        set_nonblocking(&stdin);
-        let mic = VirtualMic { module, feed: Feed::PwCat { child, stdin } };
+        let mic = VirtualMic { owner, feed: Feed::PwCat { child, stdin } };
         // The feed node appears asynchronously; link it once it exists.
         let link = || {
             Command::new("pw-link")
@@ -564,7 +623,7 @@ impl VirtualMic {
                 unload(&module);
                 format!("can't open {}: {err}", path.display())
             })?;
-        Ok(VirtualMic { module, feed: Feed::Pipe(fifo) })
+        Ok(VirtualMic { owner: Owner::Pactl(module), feed: Feed::Pipe(fifo) })
     }
 
     fn fill(&self) -> Option<usize> {
@@ -597,7 +656,7 @@ impl Drop for VirtualMic {
             let _ = child.kill();
             let _ = child.wait();
         }
-        unload(&self.module);
+        self.owner.remove();
         log::info!("Removed the Nightfall Microphone device");
     }
 }
@@ -641,7 +700,12 @@ fn pactl_load(args: &[&str]) -> Result<String, String> {
         .arg("load-module")
         .args(args)
         .output()
-        .map_err(|err| format!("can't run pactl ({err}); is PipeWire or PulseAudio installed?"))?;
+        .map_err(|err| if err.kind() == std::io::ErrorKind::NotFound {
+            // Some PipeWire desktops ship without it (Zorin OS 18, #124).
+            "pactl isn't installed (it's in the pulseaudio-utils package)".to_string()
+        } else {
+            format!("can't run pactl ({err}); is PipeWire or PulseAudio installed?")
+        })?;
     if !output.status.success() {
         return Err(format!("pactl load-module {} failed: {}", args[0], String::from_utf8_lossy(&output.stderr).trim()));
     }
@@ -653,9 +717,23 @@ fn unload(module: &str) {
     let _ = std::process::Command::new("pactl").args(["unload-module", module]).status();
 }
 
+/// Removes a node `pw-cli` made, by name. Quiet when there's none.
+#[cfg(target_os = "linux")]
+fn destroy_node(name: &str) {
+    let _ = std::process::Command::new("pw-cli")
+        .args(["destroy", name])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+}
+
 #[cfg(target_os = "linux")]
 fn remove_stale_modules() {
-    let Ok(output) = std::process::Command::new("pactl").args(["list", "modules", "short"]).output() else { return };
+    let Ok(output) = std::process::Command::new("pactl").args(["list", "modules", "short"]).output() else {
+        // Without pactl the device is a lingering pw-cli node, which outlives a crash.
+        destroy_node(&names().source);
+        return;
+    };
     for line in String::from_utf8_lossy(&output.stdout).lines() {
         let source = &names().source;
         let ours = line.contains(&format!("source_name={source} ")) || line.contains(&format!("sink_name={source} "));

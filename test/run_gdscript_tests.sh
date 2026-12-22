@@ -26,7 +26,13 @@ tests=(
 	"test/test_sbs_shortcut.gd"
 	"test/test_steamvr_refresh_pref.gd"
 	"test/test_last_server.gd"
+	"test/test_reach_limit.gd"
+	"test/test_stats_font_size.gd"
+	"test/test_workspace_follow.gd"
+	"test/test_pcvr_hand_joints_offer.gd"
+	"test/test_virtual_surround_math.gd"
 	"test/test_server_picker.gd"
+	"test/test_start_screen.gd"
 	"test/test_screen_notifications.gd"
 	"test/test_physical_clipboard_input.gd"
 	"test/test_clipboard_sharing.gd"
@@ -97,6 +103,7 @@ tests=(
 	"test/test_host_permissions.gd"
 	"test/test_refresh_rates.gd"
 	"test/test_usb_link.gd"
+	"test/test_workspace_recover.gd"
 	"test/test_passthrough_fade.gd"
 	"test/test_content_tabs.gd"
 	"test/test_screen_tab_switching.gd"
@@ -109,6 +116,8 @@ tests=(
 	"test/test_browser_close.gd"
 	"test/test_dev_bridge.gd"
 	"test/test_native_stream_shutdown.gd"
+	"test/test_environments.gd"
+	"test/test_room_catalogue.gd"
 )
 
 for test_file in "${tests[@]}"; do
@@ -131,7 +140,7 @@ for test_file in "${tests[@]}"; do
 
 	# GDScript assertions are reported as script errors but Godot can still exit
 	# with status zero. Treat either marker as a failed test explicitly.
-	if grep -qE "SCRIPT ERROR:|Assertion failed" "$output_file"; then
+	if grep -qE "SCRIPT ERROR:|SHADER ERROR:|Assertion failed" "$output_file"; then
 		echo "$test_file reported a script failure" >&2
 		exit 1
 	fi

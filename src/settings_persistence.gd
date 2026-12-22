@@ -8,9 +8,12 @@ const BRIGHTNESS_VALUES: Array = [-20, -10, 0, 10, 20]
 const PICTURE_SCALE_VALUES: Array = [50, 75, 100, 125, 150]
 # The renderer allows up to +24 dB; a soft limiter keeps loud passages from clipping.
 const AUDIO_BOOST_VALUES: Array = [0, 3, 6, 9, 12, 15, 18, 21, 24]
+## Stereo, 5.1, 7.1.
+const SURROUND_CHANNELS: Array = [2, 6, 8]
+const SURROUND_LABELS: Array = ["Off", "5.1", "7.1"]
 
 static func write_app(config: ConfigFile, settings: AppSettings) -> void:
-	config.set_value("stream", "balanced_pacing", settings.balanced_pacing)
+	config.set_value("stream", "frame_pacing", settings.frame_pacing)
 	config.set_value("screen", "crop_mode", settings.screen_crop_mode)
 	config.set_value("screen", "key_mode", settings.screen_key_mode)
 	config.set_value("screen", "host_background", settings.screen_host_background)
@@ -21,6 +24,7 @@ static func write_app(config: ConfigFile, settings: AppSettings) -> void:
 	config.set_value("screen", "bezel", settings.bezel_enabled)
 	config.set_value("screen", "passthrough_enabled", settings.passthrough_enabled)
 	config.set_value("screen", "background_mode", settings.background_mode)
+	config.set_value("screen", "background_room", settings.background_room)
 	config.set_value("screen", "sharpen_mode", settings.sharpen_mode)
 	config.set_value("screen", "brightness_pct", settings.brightness_pct)
 	config.set_value("screen", "contrast_pct", settings.contrast_pct)
@@ -34,6 +38,8 @@ static func write_app(config: ConfigFile, settings: AppSettings) -> void:
 	config.set_value("screen", "pointer_steady", settings.pointer_steady)
 	config.set_value("screen", "double_click_mode", settings.double_click_mode)
 	config.set_value("controller", "grip_scroll", settings.grip_scroll_enabled)
+	config.set_value("controller", "button_guide", settings.button_guide_enabled)
+	config.set_value("controller", "models", settings.controller_models_enabled)
 	config.set_value("controller", "mouse_follows_pointer", settings.mouse_follows_pointer)
 	config.set_value("screen", "high_refresh_rates", settings.high_refresh_rates)
 	config.set_value("screen", "passthrough_fade_pct", settings.passthrough_fade_pct)
@@ -52,6 +58,7 @@ static func write_app(config: ConfigFile, settings: AppSettings) -> void:
 	config.set_value("stream", "quick_start", settings.quick_start_enabled)
 	config.set_value("stream", "audio_boost_db", settings.audio_boost_db)
 	config.set_value("stream", "android_audio_output", settings.android_audio_output)
+	config.set_value("stream", "surround_channels", settings.surround_channels)
 	config.set_value("stream", "microphone", settings.microphone_enabled)
 	config.set_value("stream", "idle_timeout_min", settings.idle_timeout_min)
 	config.set_value("local_capture", "restore_token", settings.pipewire_restore_token)
@@ -65,7 +72,10 @@ static func read_app(
 		settings: AppSettings,
 		passthrough_supported: bool,
 		sharpen_choices: Array) -> Dictionary:
-	settings.balanced_pacing = config.get_value("stream", "balanced_pacing", false)
+	# Saved before 0.9.3 as balanced_pacing: on stays Balanced; off was the
+	# old default, so it moves to the new default, Low Latency.
+	settings.frame_pacing = int(config.get_value("stream", "frame_pacing",
+		AppSettings.PACING_BALANCED if config.get_value("stream", "balanced_pacing", false) else AppSettings.PACING_LOW_LATENCY))
 	settings.screen_crop_mode = clampi(int(config.get_value("screen", "crop_mode", AppSettings.DEFAULT_SCREEN_CROP_MODE)), 0, ScreenImageOptions.CROP_LABELS.size() - 1)
 	settings.screen_host_background = bool(config.get_value("screen", "host_background", false))
 	settings.screen_key_mode = clampi(int(config.get_value("screen", "key_mode", 0)), 0, 3)
@@ -77,6 +87,8 @@ static func read_app(
 	settings.browser_resolution = browser_resolution if typeof(browser_resolution) == TYPE_INT and browser_resolution in [0, 1] else AppSettings.DEFAULT_BROWSER_RESOLUTION
 	settings.background_mode = config.get_value(
 		"screen", "background_mode", AppSettings.DEFAULT_BACKGROUND_MODE)
+	var room = config.get_value("screen", "background_room", "")
+	settings.background_room = room if room is String else ""
 
 	var result := {"current_passthrough_value": null}
 	# The current key takes precedence when both formats exist. Old files stored
@@ -118,6 +130,10 @@ static func read_app(
 	settings.ambient_gain = clampf(float(gain), 0.0, 2.0) if (gain is float or gain is int) and is_finite(float(gain)) else 1.0
 	var grip_scroll = config.get_value("controller", "grip_scroll", false)
 	settings.grip_scroll_enabled = grip_scroll if grip_scroll is bool else false
+	var button_guide = config.get_value("controller", "button_guide", true)
+	settings.button_guide_enabled = button_guide if button_guide is bool else true
+	var controller_models = config.get_value("controller", "models", true)
+	settings.controller_models_enabled = controller_models if controller_models is bool else true
 	settings.ambient_mode = clampi(
 		config.get_value("screen", "ambient_mode", AppSettings.DEFAULT_AMBIENT_MODE), 0, 3)
 	settings.eye_resolution_auto = bool(config.get_value("screen", "eye_resolution_auto", true))
@@ -174,6 +190,8 @@ static func read_app(
 		"stream", "audio_boost_db", AppSettings.DEFAULT_AUDIO_BOOST_DB)
 	settings.audio_boost_db = clampi(int(settings.audio_boost_db), 0, 24)
 	settings.android_audio_output = clampi(int(config.get_value("stream", "android_audio_output", 0)), 0, 1)
+	settings.surround_channels = int(config.get_value("stream", "surround_channels", 2))
+	if settings.surround_channels not in SURROUND_CHANNELS: settings.surround_channels = 2
 	settings.microphone_enabled = config.get_value(
 		"stream", "microphone", AppSettings.DEFAULT_MICROPHONE_ENABLED) == true
 	settings.idle_timeout_min = config.get_value(
@@ -219,6 +237,12 @@ static func write_host(config: ConfigFile, section: String, host: HostSettings) 
 	config.set_value(section, "ai_3d_meteor_declined", host.ai_3d_meteor_declined)
 	config.set_value(section, "virtual_display_count", host.virtual_display_count)
 	config.set_value(section, "virtual_only", host.virtual_only)
+	config.set_value(section, "start_screen", host.start_screen)
+	config.set_value(section, "start_virtual_size", [host.start_virtual_size.x, host.start_virtual_size.y])
+	config.set_value(section, "start_virtual_refresh", host.start_virtual_refresh)
+	config.set_value(section, "virtual_refresh_supported", host.virtual_refresh_supported)
+	config.set_value(section, "known_monitors", host.known_monitors)
+	config.set_value(section, "last_primary", host.last_primary)
 	config.set_value(section, "codec_bitrates", host.codec_bitrates)
 	config.set_value(section, "bitrate_mbps", host.bitrate_mbps)
 	config.set_value(section, "bitrate_idx", host.bitrate_idx)
@@ -289,6 +313,15 @@ static func read_host(
 			host.ai_3d_meteor_declined = bool(config.get_value(section, "ai_3d_meteor_declined", false))
 			host.virtual_display_count = int(config.get_value(section, "virtual_display_count", 0))
 			host.virtual_only = bool(config.get_value(section, "virtual_only", false))
+			host.start_screen = str(config.get_value(section, "start_screen", ""))
+			var start_size = config.get_value(section, "start_virtual_size", [0, 0])
+			host.start_virtual_size = Vector2i(int(start_size[0]), int(start_size[1])) if start_size is Array and start_size.size() == 2 else Vector2i.ZERO
+			host.start_virtual_refresh = int(config.get_value(section, "start_virtual_refresh", 0))
+			host.virtual_refresh_supported = bool(config.get_value(section, "virtual_refresh_supported", false))
+			var known = config.get_value(section, "known_monitors", [])
+			host.known_monitors = known if known is Array else []
+			var last = config.get_value(section, "last_primary", {})
+			host.last_primary = last if last is Dictionary else {}
 			if config.has_section_key(section, "ai_3d_speed_v2"):
 				host.ai_3d_speed = clampi(config.get_value(section, "ai_3d_speed", 1), 0, 3)
 			else:

@@ -73,7 +73,7 @@ pub(crate) fn load(root:&Path)->io::Result<Files> {
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn runtime_adapter_with_status(
     root:PathBuf,video:u16,tracking:u16,hz:u32,eye_size:u32,eye_height:u32,
-    _long_run:bool,bitrate_mbps:u32,codec:String,foveated:bool,intent:Option<String>,
+    _long_run:bool,bitrate_mbps:u32,codec:String,foveated:bool,hand_joints:bool,intent:Option<String>,
     cancel:tokio::sync::watch::Receiver<bool>,progress:Option<&crate::xr_relay::RuntimeProgress>,
     _bitrate_directory:Option<&crate::xr_bitrate::RuntimeDirectory>,
 ) -> io::Result<()> {
@@ -149,6 +149,8 @@ pub(crate) async fn runtime_adapter_with_status(
                 .env("METEOR_XR_CODEC",&codec).env("METEOR_PROBE_OUTPUT",&output)
                 .env("METEOR_WINDOWS_SESSION_MARKER",&marker)
                 .stdin(Stdio::null()).stdout(Stdio::from(log.try_clone()?)).stderr(Stdio::from(log.try_clone()?));
+            // Only a headset that said it can send hand joints is asked for them.
+            if hand_joints {command.env("METEOR_XR_HAND_JOINTS","1");}
             if bitrate_mbps!=0 {command.env("METEOR_XR_BITRATE_MBPS",bitrate_mbps.to_string());}
             if files.pixel_probe {command.env("METEOR_WINDOWS_PIXEL_PROBE","1").env_remove("METEOR_XR_TRACKED_SCENE");}
             else {command.env_remove("METEOR_WINDOWS_PIXEL_PROBE").env("METEOR_XR_TRACKED_SCENE","1");}
@@ -336,7 +338,7 @@ mod tests {
         })).unwrap()).unwrap();
         assert!(load(&root).unwrap().library_only);
         let (_stop,cancel)=tokio::sync::watch::channel(false);
-        let result=runtime_adapter_with_status(root.clone(),123,124,72,512,512,false,32,"h264".into(),false,None,cancel,None,None).await;
+        let result=runtime_adapter_with_status(root.clone(),123,124,72,512,512,false,32,"h264".into(),false,false,None,cancel,None,None).await;
         assert!(result.unwrap_err().to_string().contains("Choose a configured VR game"));
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -448,7 +450,7 @@ mod tests {
         let width=test_dimension("NIGHTFALL_WINDOWS_XR_TEST_WIDTH");
         let height=test_dimension("NIGHTFALL_WINDOWS_XR_TEST_HEIGHT");
         let bitrate=std::env::var("NIGHTFALL_WINDOWS_XR_TEST_BITRATE").map(|v|v.parse::<u32>().expect("Invalid test bitrate")).unwrap_or(32);
-        let mut runtime=tokio::spawn(runtime_adapter_with_status(root.clone(),video,tracking,72,width,height,true,bitrate,codec,false,launch_intent,cancel,None,None));
+        let mut runtime=tokio::spawn(runtime_adapter_with_status(root.clone(),video,tracking,72,width,height,true,bitrate,codec,false,false,launch_intent,cancel,None,None));
         if external && cycle==0 {
             let files=load(&root).unwrap();let mut app=Command::new(&files.application);app.args(&files.arguments).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
             external_game=Some(crate::xr_runtime_windows::Session::start(&mut app).unwrap());
@@ -498,7 +500,7 @@ mod tests {
             let (keep,cancel)=tokio::sync::watch::channel(false);
             let width=std::env::var("NIGHTFALL_WINDOWS_XR_TEST_WIDTH").unwrap().parse::<u32>().unwrap();
             let height=std::env::var("NIGHTFALL_WINDOWS_XR_TEST_HEIGHT").unwrap().parse::<u32>().unwrap();
-            let result=tokio::time::timeout(Duration::from_secs(10),runtime_adapter_with_status(root.clone(),listener.local_addr().unwrap().port(),tracking,72,if width<4096 {width+16}else{width-16},height,true,32,"h264".into(),false,Some(notice.generation),cancel,None,None)).await.unwrap();
+            let result=tokio::time::timeout(Duration::from_secs(10),runtime_adapter_with_status(root.clone(),listener.local_addr().unwrap().port(),tracking,72,if width<4096 {width+16}else{width-16},height,true,32,"h264".into(),false,false,Some(notice.generation),cancel,None,None)).await.unwrap();
             drop(keep);
             assert!(result.unwrap_err().to_string().contains("Restart SteamVR"));
             assert!(external_runtime.as_ref().unwrap().runtime_job_alive());
@@ -537,7 +539,7 @@ mod tests {
         });
         let (_stop,cancel)=tokio::sync::watch::channel(false);
         let progress=std::sync::Arc::new(std::sync::Mutex::new(crate::xr_relay::RuntimeStatus::default()));
-        runtime_adapter_with_status(root,video,tracking,20,256,256,false,0,"h264".into(),false,None,cancel,Some(&progress),None).await.unwrap();
+        runtime_adapter_with_status(root,video,tracking,20,256,256,false,0,"h264".into(),false,false,None,cancel,Some(&progress),None).await.unwrap();
         let status=progress.lock().unwrap();
         assert_eq!(status.generation.as_ref().unwrap().len(),32);
         assert!(status.event_sequence>0);

@@ -350,9 +350,9 @@ func get_auto_selection() -> Dictionary:
 		return QUEST2_AUTO_TABLE[quest2_cls][main.settings.passthrough_enabled]
 	return AUTO_TABLE[cls][main.settings.passthrough_enabled]
 
-func toggle_balanced_pacing() -> void:
-	main.settings.balanced_pacing = not main.settings.balanced_pacing
-	_save_setting(main._ui_pacing_btn, "On" if main.settings.balanced_pacing else "Off")
+func cycle_frame_pacing() -> void:
+	main.settings.frame_pacing = (main.settings.frame_pacing + 1) % AppSettings.PACING_LABELS.size()
+	_save_setting(main._ui_pacing_btn, AppSettings.PACING_LABELS[main.settings.frame_pacing])
 
 func _save_setting(btn: Button, label: String):
 	if btn:
@@ -1298,6 +1298,7 @@ func apply_passthrough(enable: bool):
 	var fade_layer: bool = main.passthrough_fade.setup(main, main.xr_origin)
 	main.passthrough_fade.apply(enable, main.settings.passthrough_fade_pct)
 	if enable:
+		main.environment_manager.apply(&"")
 		main.get_viewport().transparent_bg = true
 		main.world_env.environment.background_mode = Environment.BG_COLOR
 		# Without the fade layer, dim through the projection layer instead;
@@ -1311,19 +1312,157 @@ func apply_passthrough(enable: bool):
 		apply_background(main.settings.background_mode)
 
 func cycle_background():
-	set_background((main.settings.background_mode + 1) % main.background_labels.size())
+	set_background(next_background(main.settings.background_mode, main.background_labels.size()))
 
 func set_background(value: int):
 	if value < 0 or value >= main.background_labels.size() or value == main.settings.background_mode: return
 	main.settings.background_mode = value
+	var rooms := RoomLibrary.rooms()
+	var index: int = value - _first_room_background()
+	main.settings.background_room = rooms[index].id if index >= 0 and index < rooms.size() else ""
 	apply_background(main.settings.background_mode)
 	_save_setting(main._ui_bg_btn, main.background_labels[main.settings.background_mode])
+	sync_room_backgrounds()
+
+static func next_background(current: int, count: int) -> int:
+	return (current + 1) % maxi(count, 1)
+
+func _first_room_background() -> int:
+	return main.bg_names.size() + 2  # after Red Room
+
+func red_room_background() -> int:
+	return main.bg_names.size() + 1
+
+## The Background index of room `id`, or -1.
+func room_background(id: String) -> int:
+	var index := RoomLibrary.find(id)
+	return _first_room_background() + index if index >= 0 else -1
+
+## Shows room `id` (downloaded or imported) as the background.
+func select_room(id: String) -> void:
+	sync_room_backgrounds()
+	var index := room_background(id)
+	if index >= 0:
+		set_background(index)
+
+## The room Background shows, or {}.
+func background_room_entry() -> Dictionary:
+	return _selected_room()
+
+## Background lists the built-in backgrounds, then each imported room by name;
+## the chosen room is kept by id, so importing or removing others keeps it.
+func sync_room_backgrounds() -> void:
+	var rooms := RoomLibrary.rooms()
+	var labels: Array = main.BASE_BACKGROUND_LABELS.duplicate()
+	for room in rooms:
+		labels.append(room.name)
+	main.background_labels = labels
+	var first := _first_room_background()
+	# A chosen imported room is kept by id, even if the built-ins before it
+	# changed.
+	if main.settings.background_mode >= first or not main.settings.background_room.is_empty():
+		var index := RoomLibrary.find(main.settings.background_room)
+		if index < 0 and main.settings.background_room.is_empty() and not rooms.is_empty():
+			index = 0  # a 0.9.3 preview's single "Your Room"
+		if index >= 0:
+			main.settings.background_mode = first + index
+			main.settings.background_room = rooms[index].id
+		else:
+			main.settings.background_mode = 0
+			main.settings.background_room = ""
+
+func _selected_room() -> Dictionary:
+	var index: int = main.settings.background_mode - _first_room_background()
+	var rooms := RoomLibrary.rooms()
+	return rooms[index] if index >= 0 and index < rooms.size() else {}
+
+var _room_import_running := false
+var _room_name_prompt: RoomNamePrompt = null
+
+# Background > Custom > Import: the system file picker (no storage
+# permission), then RoomImport.java copies the .glb into user://rooms/, it's
+# checked, and the user names it. `done` gets the new room's id.
+func import_room(done: Callable = Callable()) -> void:
+	if _room_import_running or OS.get_name() != "Android":
+		return
+	var app = Engine.get_singleton("JavaClassWrapper").wrap("com.godot.game.GodotApp")
+	if app == null:
+		return
+	_room_import_running = true
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(RoomLibrary.DIR))
+	var room := RoomLibrary.new_room()
+	app.pickRoomFile(ProjectSettings.globalize_path(RoomLibrary.DIR.path_join(room.file)))
+	var status := "picking"
+	while status in ["picking", "copying"]:
+		await main.get_tree().create_timer(0.5).timeout
+		status = str(app.roomImportStatus())
+	_room_import_running = false
+	main._log("[ENV] Room import: %s" % status)
+	if status == "done":
+		var problem := RoomLibrary.check_glb(RoomLibrary.DIR.path_join(room.file))
+		if not problem.is_empty():
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(RoomLibrary.DIR.path_join(room.file)))
+			main.ui_controller.set_status("Room import failed: " + problem)
+			return
+		RoomLibrary.add(room.id, room.file, RoomLibrary.name_from_file(str(app.roomImportName())))
+		sync_room_backgrounds()
+		if done.is_valid():
+			done.call(room.id)
+		rename_room(room.id, func(): if done.is_valid(): done.call(room.id))
+	elif status.begins_with("failed:"):
+		main.ui_controller.set_status("Room import failed: " + status.trim_prefix("failed:"))
+
+## Names room `id` (default: the one Background shows), typed on
+## Nightfall's keyboard. `done` runs once it's renamed.
+func rename_room(id: String = "", done: Callable = Callable()) -> void:
+	var room := RoomLibrary.get_room(id) if not id.is_empty() else _selected_room()
+	if room.is_empty():
+		return
+	if _room_name_prompt:
+		_room_name_prompt.finish(false)
+	_room_name_prompt = RoomNamePrompt.new(main, room.name, func(name: String):
+		_room_name_prompt = null
+		RoomLibrary.rename(room.id, name)
+		sync_room_backgrounds()
+		_save_setting(main._ui_bg_btn, main.background_labels[main.settings.background_mode])
+		main.ui_controller.show_temporary_status("Room: %s" % name, 3.0)
+		if done.is_valid():
+			done.call())
+	_room_name_prompt.begin()
+
+## Deletes room `id` (default: the one Background shows). If it's showing,
+## Background goes back to Black first, which frees the room.
+func remove_room(id: String = "") -> void:
+	var room := RoomLibrary.get_room(id) if not id.is_empty() else _selected_room()
+	if room.is_empty():
+		return
+	if main.settings.background_room == room.id:
+		main.settings.background_room = ""
+		set_background(0)
+	var showing := _selected_room()
+	RoomLibrary.remove(room.id)
+	if not showing.is_empty():
+		main.settings.background_room = showing.id
+	sync_room_backgrounds()
+	_save_setting(main._ui_bg_btn, main.background_labels[main.settings.background_mode])
+	main.ui_controller.show_temporary_status("Removed %s" % room.name, 3.0)
 
 func apply_background(bg_mode: int):
 	if "pcvr_test" in main and main.pcvr_test.is_exclusive(): return
 	if not main.is_xr_active or main.settings.passthrough_enabled:
 		return
 	_hide_all_backgrounds()
+	var room := EnvironmentManager.room_for_background(bg_mode, main.bg_names.size())
+	if room == EnvironmentManager.CUSTOM:
+		var chosen := _selected_room()
+		if chosen.is_empty():
+			room = &""
+		else:
+			main.environment_manager.set_custom_path(RoomLibrary.path(chosen))
+	main.environment_manager.apply(room)
+	if room != &"":
+		main._sync_comp_background()
+		return
 	main.world_env.environment.background_color = Color(0, 0, 0, 1 if bg_mode == 0 else 0)
 	if bg_mode > 0:
 		var bg_idx = bg_mode - 1
@@ -1561,6 +1700,15 @@ func toggle_grip_scroll():
 	main.settings.grip_scroll_enabled = not main.settings.grip_scroll_enabled
 	_save_setting(main._ui_grip_scroll_btn, "On" if main.settings.grip_scroll_enabled else "Off")
 
+func toggle_button_guide():
+	main.settings.button_guide_enabled = not main.settings.button_guide_enabled
+	_save_setting(main._ui_button_guide_btn, "On" if main.settings.button_guide_enabled else "Off")
+
+func toggle_controller_models():
+	main.settings.controller_models_enabled = not main.settings.controller_models_enabled
+	main.apply_controller_models_setting()
+	_save_setting(main._ui_controller_models_btn, "On" if main.settings.controller_models_enabled else "Off")
+
 func toggle_mouse_follows_pointer():
 	main.settings.mouse_follows_pointer = not main.settings.mouse_follows_pointer
 	_save_setting(main._ui_mouse_follows_btn, "On" if main.settings.mouse_follows_pointer else "Off")
@@ -1613,12 +1761,23 @@ func forget_meteor_keys():
 
 # The headset microphone to Nightfall Meteor (MeteorMicrophone). Turning it on
 # asks for the microphone permission the first time.
+## False while streaming from a PC that offers no microphone.
+func microphone_available() -> bool:
+	return not main.is_streaming or main.stream_manager == null or not main.stream_manager.meteor_mic_info().is_empty()
+
 func toggle_microphone():
 	if main.settings.microphone_enabled:
 		_set_microphone(false)
 		return
 	if not MeteorMicrophone.is_supported():
 		main.ui_controller.show_temporary_status("Microphone unavailable", 2.0)
+		return
+	# Without an offer there is nothing to send to, and Android's permission dialog
+	# would pause the app in the middle of the stream (#124).
+	if not microphone_available():
+		main._log("[METEOR-MIC] Not turned on: this PC offers no microphone (Meteor not running, or it couldn't make the device)")
+		# A toast: Advanced Settings and the grab bar don't show the status line.
+		main.composition_toast.show("This PC has no Nightfall microphone.\nCheck that Meteor is running.", main.xr_camera, 4.0)
 		return
 	main.meteor_microphone.request_permission(func(granted: bool) -> void:
 		if granted:
@@ -1658,6 +1817,33 @@ func set_audio_output(value: int):
 	apply_audio_boost()
 	if main.is_streaming:
 		_schedule_stream_restart()
+
+func get_surround_label() -> String:
+	var idx := SettingsPersistence.SURROUND_CHANNELS.find(main.settings.surround_channels)
+	return SettingsPersistence.SURROUND_LABELS[maxi(idx, 0)]
+
+func cycle_surround():
+	var values: Array = SettingsPersistence.SURROUND_CHANNELS
+	set_surround(values[(maxi(values.find(main.settings.surround_channels), 0) + 1) % values.size()])
+
+func set_surround(value: int):
+	if value not in SettingsPersistence.SURROUND_CHANNELS or value == main.settings.surround_channels: return
+	main.settings.surround_channels = value
+	_save_setting(main._ui_surround_btn, get_surround_label())
+	# The host agrees the channel layout when the stream starts.
+	if main.is_streaming:
+		_schedule_stream_restart()
+
+## Each frame while streaming: tell the audio where the screen is, so 5.1/7.1
+## speakers stay at the screen as the head turns.
+func process_surround() -> void:
+	if main.settings.surround_channels == 2 or not main.is_xr_active:
+		return
+	if not (main.stream_backend and main.stream_backend._v2) or not main.primary_screen or not main.xr_camera:
+		return
+	var audio = main.stream_backend._v2.get_audio_renderer()
+	if audio and audio.has_method("set_screen_azimuth"):
+		audio.set_screen_azimuth(VirtualSurroundMath.screen_azimuth(main.xr_camera.global_transform, main.primary_screen.global_position))
 
 func apply_audio_boost():
 	if not (main.stream_backend and main.stream_backend._v2):
@@ -1754,6 +1940,8 @@ func poll_usb_link_status(delta: float):
 		_maybe_return_to_usb_link()
 
 var _usb_link_was_up := false
+const USB_SEARCH_ATTEMPTS := 3
+const USB_SEARCH_RETRY_SEC := 5.0
 
 # Streams use the cable only for hosts with a saved usb_address, which used
 # to be learned only by pairing over the cable: a PC paired over Wi-Fi kept
@@ -1766,11 +1954,25 @@ func _learn_usb_addresses() -> void:
 	if iface.is_empty() or cm == null or config == null:
 		return
 	var found: Array = []
-	var thread := Thread.new()
-	thread.start(func(): found.append_array(main.stream_backend.browse_mdns_usb(iface, 3.0)))
-	while thread.is_alive():
-		await main.get_tree().create_timer(0.1).timeout
-	thread.wait_to_finish()
+	# Right as the link comes up the PC's end isn't ready yet, and the first
+	# search finds nothing (seen on Linux); try again before saying so.
+	for attempt in USB_SEARCH_ATTEMPTS:
+		if attempt > 0:
+			await main.get_tree().create_timer(USB_SEARCH_RETRY_SEC).timeout
+			if not _usb_link_was_up or not main.settings.usb_link_enabled:
+				return
+		var thread := Thread.new()
+		thread.start(func(): found.append_array(main.stream_backend.browse_mdns_usb(iface, 3.0)))
+		while thread.is_alive():
+			await main.get_tree().create_timer(0.1).timeout
+		thread.wait_to_finish()
+		if not found.is_empty():
+			break
+	if found.is_empty() and not main.stream_backend.get_hosts().is_empty():
+		# A host listening on IPv4 only isn't seen on the cable at all; streams
+		# then quietly stay on Wi-Fi while the button says "Up" (Reddit, 0.9.2).
+		main._log("[USB] No PC found on USB Link")
+		_show_usb_link_problem(USB_LINK_NO_PC)
 	for usb_host in found:
 		var ip: String = usb_host.get("ip", "")
 		if ip.is_empty():
@@ -1779,14 +1981,55 @@ func _learn_usb_addresses() -> void:
 			if result.get("status", "") != "online":
 				# Seen on the cable (its mDNS reached us) but its web server
 				# doesn't answer there.
-				main._log("[USB] %s advertises on USB Link but doesn't answer there" % ip)
-				main.ui_controller.set_status("USB Link is up, but the PC doesn't answer over it. Set address_family = both in the host's config; on Windows, allow it through the firewall on Public networks.")
+				_usb_host_silent(ip, int(usb_host.get("port", main.DEFAULT_PAIR_PORT)))
 				return
 			var host_id := usb_host_to_update(main.stream_backend.get_hosts(), ip, str(result.get("uniqueid", "")))
 			if host_id >= 0:
 				config.update_host(host_id, {"usb_address": ip})
 				main._log("[USB] Learned USB Link address %s for host %d" % [ip, host_id])
 				main.ui_controller.show_temporary_status("USB Link: PC found on the cable", 3.0))
+
+# A host that doesn't answer on the cable (listening on IPv4 only) still
+# streams there through Meteor, whose proxy listens on IPv6: only warn when
+# Meteor isn't there either. Pairing over the cable still needs the host on
+# IPv6, and says so if it fails (StreamManager.pair_failure_message).
+func _usb_host_silent(ip: String, http_port: int) -> void:
+	var meteor: Dictionary = await MeteorClient.probe(main, ip, http_port - 5)
+	if not meteor.is_empty():
+		main._log("[USB] %s: the host doesn't answer on USB Link, but Meteor does; streaming through Meteor" % ip)
+		return
+	main._log("[USB] %s advertises on USB Link but doesn't answer there" % ip)
+	_show_usb_link_problem(USB_LINK_NO_ANSWER)
+
+const USB_LINK_FIX := "The host must listen on IPv6: set address_family = both in its config and restart it. On Windows, also allow the host through the firewall on Public networks."
+const USB_LINK_NO_PC := "USB Link is up, but no PC was found on the cable. " + USB_LINK_FIX
+const USB_LINK_NO_ANSWER := "USB Link is up, but the PC doesn't answer over the cable. " + USB_LINK_FIX
+
+## The menu's status line can't be seen from the welcome screens, so say it on both.
+func _show_usb_link_problem(text: String) -> void:
+	main.ui_controller.set_status(text)
+	if main.welcome_screen:
+		main.welcome_screen.show_notice(text)
+
+## Whether USB Link is on and its network is up.
+func usb_link_up() -> bool:
+	if not main.settings.usb_link_enabled:
+		return false
+	var bridge = _usb_link_bridge()
+	return bridge != null and bridge.is_up()
+
+## What to add to a failed connection when USB Link is up but `host` was never
+## found on the cable, so the attempt went over a network that may be off.
+func usb_link_hint(host: Dictionary) -> String:
+	if not main.settings.usb_link_enabled:
+		return ""
+	var bridge = _usb_link_bridge()
+	return usb_link_hint_for(bridge != null and bridge.is_up(), str(host.get("usb_address", "")))
+
+static func usb_link_hint_for(link_up: bool, usb_address: String) -> String:
+	if not link_up or not usb_address.is_empty():
+		return ""
+	return "This PC wasn't found on USB Link, so Nightfall tried the network. " + USB_LINK_FIX
 
 ## The saved host that `unique_id` identifies, if its USB address isn't `ip`
 ## yet; -1 otherwise.
@@ -2093,6 +2336,9 @@ func set_stream_fps(value: int):
 	main.settings.host.stream_fps = value
 	_save_setting(main._ui_fps_btn, "%d" % main.settings.host.stream_fps)
 	if main.is_streaming:
+		# A resume would keep a Default virtual monitor at the old fps's rate.
+		var sources = main.get("screen_sources")
+		if sources != null and sources.refresh_follows_stream_fps(): _monitor_relaunch_required = true
 		_schedule_stream_restart()
 	else:
 		_schedule_display_refresh()
@@ -2657,6 +2903,7 @@ func _build_staged_layout(preserve_current: bool = false) -> ScreenLayout:
 	new_layout.desktop_bounds = main.layout.desktop_bounds
 	new_layout.any_selection = main.layout.any_selection
 	new_layout.virtual_modes_supported = main.layout.virtual_modes_supported
+	new_layout.virtual_refresh_supported = main.layout.virtual_refresh_supported
 	new_layout.packing_budget_version = main.layout.packing_budget_version
 	new_layout.packing_profiled = main.layout.packing_profiled
 

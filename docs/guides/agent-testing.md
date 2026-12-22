@@ -34,7 +34,8 @@ Release builds don't have it.
 ```sh
 tools/nf.py ui                         # visible controls, by panel, with distance from the head
 tools/nf.py press "Display"            # clicks it the way the pointer does
-tools/nf.py select "Background" Cinema # picks an option list item
+tools/nf.py press "Background"         # opens the Background menu; then press "Environments", "Card_builtin_red_room", "Apply"
+tools/nf.py select "<OptionButton>" "<item>" # picks an option list item
 tools/nf.py text "IPInput" 10.0.0.13 --submit
 tools/nf.py state                      # streaming, menu and screens, head pose, depth stats
 tools/nf.py eval "settings.host.stream_fps"   # any expression, with main.gd as self

@@ -1,14 +1,20 @@
 #!/usr/bin/env python3
-"""Collect a bounded client cadence run through an existing Windows ADB forward."""
+"""Collect a bounded client cadence run through an existing ADB forward.
+
+From WSL on a Windows host (the default), or with --transport direct from a
+Linux host, where the forwarded port is reachable on 127.0.0.1.
+"""
 import argparse
 import json
 from pathlib import Path
 import subprocess
+import sys
 import time
 
 from analyze_frame_pacing import analyze, native_timing
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tools'))
 
 
 def windows(path):
@@ -30,13 +36,25 @@ def main():
     parser.add_argument('--xr-owned-latch',action='store_true',help='Update SurfaceTexture exclusively at XR copies; SDR flat video only')
     parser.add_argument('--display-paced',action='store_true',help='Use Android display callbacks to release the two-output queue')
     parser.add_argument('--xr-release-clock',action='store_true')
+    parser.add_argument('--two-phase',action='store_true',help='Two-phase latch on the XR release clock')
     parser.add_argument('--display-queue-capacity', type=int, choices=[1, 2], default=2)
     parser.add_argument('--warmup',type=int,default=0)
     parser.add_argument('--expected-pacing-mode',choices=['immediate','render'])
+    parser.add_argument('--transport', choices=['windows', 'direct'], default='windows',
+                        help='windows: through PowerShell from WSL; direct: 127.0.0.1 (Linux host)')
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
 
     def bridge(request):
+        if args.transport == 'direct':
+            import nf
+            try:
+                reply = nf.request(request, args.port, timeout=50)
+            except OSError as error:
+                raise RuntimeError(f'No bridge reply: {error}')
+            if not reply.get('ok'):
+                raise RuntimeError(str(reply))
+            return reply
         path = args.out / 'request.json'
         path.write_text(json.dumps(request))
         result = subprocess.run(['powershell.exe', '-NoProfile', '-File', windows(ROOT/'test/windows_nf_bridge.ps1'),
@@ -90,7 +108,7 @@ def main():
         if mode not in [6,10]:raise RuntimeError('AI stereo warp is overridden by SBS or a debug view: '+str(mode))
     ai_before = bridge({'cmd':'eval','expr':'depth_estimator.depth_revision'})['value'] if args.require_ai_on else None
     requested_unix_us = time.time_ns()//1000
-    start = bridge({'cmd': 'pacing_start', 'seconds': args.seconds, 'buffered':args.buffered, 'xr_latch':args.xr_latch, 'xr_owned_latch':args.xr_owned_latch, 'display_paced':args.display_paced, 'warmup':args.warmup, 'queue_capacity':args.display_queue_capacity,'xr_release_clock':args.xr_release_clock})
+    start = bridge({'cmd': 'pacing_start', 'seconds': args.seconds, 'buffered':args.buffered, 'xr_latch':args.xr_latch, 'xr_owned_latch':args.xr_owned_latch, 'display_paced':args.display_paced, 'warmup':args.warmup, 'queue_capacity':args.display_queue_capacity,'xr_release_clock':args.xr_release_clock,'two_phase':args.two_phase})
     start['host_request_started_unix_us'] = requested_unix_us
     start['host_reply_received_unix_us'] = time.time_ns()//1000
     start['settings_at_start']=dict(zip(['stream_fps','display_hz','hdr_requested','ai_3d_speed','usb_streaming','negotiated_transfer','bitrate_mbps','codec_preference','requested_resolution','stream_host_address','meteor_https_port'],context))

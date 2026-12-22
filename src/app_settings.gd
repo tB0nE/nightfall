@@ -48,8 +48,23 @@ const DEFAULT_MICROPHONE_ENABLED := false
 # Empty means "follow the OS language" (see Localization.resolve_language()).
 const DEFAULT_LANGUAGE := ""
 
-## Balanced smooths native video, including AI/HDR, with added presentation delay.
-var balanced_pacing := false
+## Frame pacing on the headset (Android). Off: frames show as they're decoded.
+## Low Latency: the two-phase latch (Nightfall discussion #127) evens out
+## judder from frames landing near the headset's refresh, adding about 3 ms.
+## Balanced: every frame waits for the next refresh, about a frame of delay.
+const PACING_OFF := 0
+const PACING_LOW_LATENCY := 1
+const PACING_BALANCED := 2
+const PACING_LABELS := ["Off", "Low Latency", "Balanced"]
+# Low Latency by default: it held nearly every frame of a steady 120 fps
+# stream where Off showed up to one in five twice (0.9.3 plan, 2026-12-22).
+var frame_pacing := PACING_LOW_LATENCY:
+	set(value):
+		frame_pacing = clampi(value, PACING_OFF, PACING_BALANCED)
+## Before 0.9.3 pacing was on or off; on meant Balanced. Kept for scripts.
+var balanced_pacing: bool:
+	get: return frame_pacing == PACING_BALANCED
+	set(value): frame_pacing = PACING_BALANCED if value else PACING_OFF
 
 var h264_high_bitrate := false
 var extended_bitrate_limits := false:
@@ -57,6 +72,8 @@ var extended_bitrate_limits := false:
 		extended_bitrate_limits = value
 		VideoEncodingOptions.extended_limits = value
 var grip_scroll_enabled := false
+var button_guide_enabled := true
+var controller_models_enabled := true
 var screen_crop_mode: int = DEFAULT_SCREEN_CROP_MODE
 var screen_host_background: bool = false
 var screen_key_mode: int = 0
@@ -67,6 +84,8 @@ var screen_crt_mode: int = 0
 var bezel_enabled: bool = DEFAULT_BEZEL_ENABLED
 var passthrough_enabled: bool = DEFAULT_PASSTHROUGH_ENABLED
 var background_mode: int = DEFAULT_BACKGROUND_MODE
+## The imported room a room Background shows (RoomLibrary id); "" for none.
+var background_room: String = ""
 var sharpen_mode: int = DEFAULT_SHARPEN_MODE
 var brightness_pct: int = DEFAULT_BRIGHTNESS_PCT
 var contrast_pct: int = DEFAULT_CONTRAST_PCT
@@ -113,6 +132,9 @@ var quick_start_enabled: bool = DEFAULT_QUICK_START_ENABLED
 var audio_boost_db: int = DEFAULT_AUDIO_BOOST_DB
 ## Diagnostic Android output: 0 native (default), 1 AudioTrack.
 var android_audio_output: int = 0
+## Channels asked of the host: 2 stereo, or 6/8 for 5.1/7.1 played as virtual
+## speakers around the screen (addons/nightfall-stream/src/audio/virtual_surround.h).
+var surround_channels: int = 2
 var idle_timeout_min: int = DEFAULT_IDLE_TIMEOUT_MIN
 var pipewire_restore_token: String = DEFAULT_PIPEWIRE_RESTORE_TOKEN
 var usb_link_enabled: bool = DEFAULT_USB_LINK_ENABLED
@@ -135,6 +157,7 @@ func reset_display() -> void:
 	bezel_enabled = DEFAULT_BEZEL_ENABLED
 	passthrough_enabled = DEFAULT_PASSTHROUGH_ENABLED
 	background_mode = DEFAULT_BACKGROUND_MODE
+	background_room = ""
 	sharpen_mode = DEFAULT_SHARPEN_MODE
 	brightness_pct = DEFAULT_BRIGHTNESS_PCT
 	contrast_pct = DEFAULT_CONTRAST_PCT
@@ -145,6 +168,8 @@ func reset_display() -> void:
 
 func reset_general() -> void:
 	grip_scroll_enabled = false
+	button_guide_enabled = true
+	controller_models_enabled = true
 	browser_resolution = DEFAULT_BROWSER_RESOLUTION
 	cursor_mode = DEFAULT_CURSOR_MODE
 	pointer_steady = DEFAULT_POINTER_STEADY
@@ -167,6 +192,7 @@ func reset_general() -> void:
 	quick_start_enabled = DEFAULT_QUICK_START_ENABLED
 	audio_boost_db = DEFAULT_AUDIO_BOOST_DB
 	android_audio_output = 0
+	surround_channels = 2
 	microphone_enabled = DEFAULT_MICROPHONE_ENABLED
 	idle_timeout_min = DEFAULT_IDLE_TIMEOUT_MIN
 	pipewire_restore_token = DEFAULT_PIPEWIRE_RESTORE_TOKEN

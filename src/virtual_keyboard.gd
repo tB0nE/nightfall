@@ -442,7 +442,14 @@ func _key_from_pos(pixel_pos: Vector2) -> int:
 			return kd["key"]
 	return -1
 
+## While set, keys go to this object's key(code, action) instead of the stream
+## or a browser: a field in Nightfall itself, like a room's name.
+var text_sink: Object = null
+
 func _send_key(code: int, action: int) -> void:
+	if text_sink != null:
+		text_sink.key(code, action)
+		return
 	var browser: RefCounted = main.get("browser_prototype")
 	if main.get("screen_sources") != null:
 		browser = main.screen_sources.focused_browser()
@@ -570,7 +577,10 @@ func _place_default():
 	var to_cam = (cam_pos - global_position).normalized()
 	rotation.y = atan2(to_cam.x, to_cam.z)
 	rotation.x = -PI / 4.0
+	rotation.z = 0.0
 
 func _on_hide():
+	if text_sink != null and text_sink.has_method("keyboard_closed"):
+		text_sink.keyboard_closed()
 	_save_offset()
 	_deactivate_trackpad()

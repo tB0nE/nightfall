@@ -230,9 +230,17 @@ pub fn plan(models_dir: &Path) -> Result<Plan, String> {
     let tensorrt = [builder, &PARSER, &NVINFER].into_iter().filter(|f| !dir.join(f.name).is_file()).collect();
     let graphs = crate::vda::FILES
         .into_iter()
+        .chain(crate::vda::TILE_FILES)
         .filter(|(file, _, _)| !models_dir.join(file).is_file())
     .collect();
     Ok(Plan { tensorrt, graphs, models_dir: models_dir.to_path_buf() })
+}
+
+/// The 2× detail graphs missing beside an installed VDA (about 11 MB):
+/// installs from before they existed fetch them on first use.
+pub fn tile_plan(models_dir: &Path) -> Plan {
+    let graphs = crate::vda::TILE_FILES.into_iter().filter(|(file, _, _)| !models_dir.join(file).is_file()).collect();
+    Plan { tensorrt: Vec::new(), graphs, models_dir: models_dir.to_path_buf() }
 }
 
 /// The download's state, for the tray.
@@ -636,7 +644,7 @@ pub fn command(models_dir: &Path) -> i32 {
 /// any unfinished files, and VDA's cached engines.
 pub fn remove(models_dir: &Path) -> Result<(), String> {
     let install = crate::tensorrt::install_dir();
-    for (file, _, _) in crate::vda::FILES {
+    for (file, _, _) in crate::vda::FILES.iter().chain(&crate::vda::TILE_FILES) {
         let _ = std::fs::remove_file(downloading(&models_dir.join(file)));
     }
     if let Ok(list) = std::fs::read_to_string(install.join(DOWNLOADED_MODELS)) {

@@ -33,6 +33,26 @@ def steam_app_id(value, environment):
     raise ValueError('Steam did not supply a valid game ID; launch this game through Steam')
 
 
+def meteor_running(environment=os.environ):
+    """Whether a Meteor of this user holds its single-instance lock (Linux and macOS).
+    Without one, nothing would take the game to the headset."""
+    import fcntl
+    config = environment.get("XDG_CONFIG_HOME") or str(Path(environment.get("HOME") or Path.home())/".config")
+    try:
+        with open(Path(config)/"nightfall-meteor/meteor.lock","rb") as lock:
+            try:
+                # Shared and let go at once, so a Meteor starting now still gets it.
+                fcntl.flock(lock,fcntl.LOCK_SH|fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+            fcntl.flock(lock,fcntl.LOCK_UN)
+            return False
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True  # Can't tell: wait for the headset as before.
+
+
 def installed_launcher(root=ROOT, config_path=None, data_root=None):
     """Keep existing checkout-based Steam shortcuts usable after runtime install."""
     if (root / "xr-runtime/manifest.json").is_file():
@@ -97,6 +117,12 @@ def main():
             raise ValueError("--wait must be between 0 and 120 seconds")
         command=(args.command[1:] if args.command[:1]==["--"] else args.command) if args.action=="steam-run" else []
         if args.action=="steam-run" and desktop_mode(command):
+            from xr_local_application import validate_command
+            validate_command(command,str(Path.cwd()))
+            os.execvpe(command[0],command,os.environ)
+        if args.action=="steam-run" and args.session is None and not meteor_running():
+            # Meteor closed or removed: run the game as if the launch options weren't there (#119).
+            print("Nightfall Meteor isn't running, so the game starts normally.",flush=True)
             from xr_local_application import validate_command
             validate_command(command,str(Path.cwd()))
             os.execvpe(command[0],command,os.environ)

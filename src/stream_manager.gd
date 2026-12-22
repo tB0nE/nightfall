@@ -37,6 +37,11 @@ var _resolution_retry_done: bool = false
 var requested_resolution := Vector2i.ZERO
 var launch_pending := false
 var _launched_virtual_count := 0
+## Set by Connect: the next launch starts on Connection Settings' screen.
+var _connecting_fresh := false
+## The physical monitor Connection Settings chose, named until the stream's
+## manifest makes it the layout.
+var _start_outputs := ""
 
 static func capture_resolution_retry_needed(requested: Vector2i, corrected: Vector2i, retried: bool) -> bool:
 	return not retried and requested.x > 0 and requested.y > 0 and corrected.x > 0 and corrected.y > 0 and requested != corrected
@@ -136,6 +141,9 @@ func start_stream(host_id: int, app_id: int, forced_resolution: Vector2i = Vecto
 			_meteor = await _probe_meteor(host_id)
 			if is_current.is_valid() and not is_current.call(): return
 	_meteor_bypass = false
+	if _connecting_fresh:
+		_connecting_fresh = false
+		_apply_start_screen()
 
 	# Meteor's host plans the session's screens before launch. Ask which frame
 	# these screens give and request exactly that size, so the stream never
@@ -222,7 +230,7 @@ func start_stream(host_id: int, app_id: int, forced_resolution: Vector2i = Vecto
 		options["bitrate"] = bitrate
 	options["packet_size"] = 1024
 	options["streaming_remotely"] = 2
-	options["surroundAudioInfo"] = 0xCA0203
+	options["surroundAudioInfo"] = VirtualSurroundMath.surround_audio_info(main.settings.surround_channels)
 	# Meteor's tray decides where the sound plays (MeteorClient.audio_output()).
 	_audio_output = MeteorClient.audio_output(_meteor)
 	options["local_audio_play_mode"] = MeteorClient.local_audio_play_mode(_audio_output)
@@ -287,7 +295,7 @@ func packing_options(codec: int = -1) -> Dictionary:
 func _screen_launch_options() -> Dictionary:
 	var screens := {}
 	var virtual_count: int = main.settings.host.virtual_display_count if main.settings.host.virtual_display_installed else 0
-	var capture_outputs = _compute_capture_outputs()
+	var capture_outputs = _start_outputs if not _start_outputs.is_empty() else _compute_capture_outputs()
 	if main.settings.host.virtual_only and virtual_count > 0:
 		# The host captures the virtual displays alone, so no physical monitor is named.
 		screens["virtual_only"] = 1
@@ -325,6 +333,39 @@ func _adopt_launch_plan(host_id: int, screens: Dictionary, is_current: Callable 
 		main._log("[STREAM] Host plans a %dx%d frame for %s" % [frame.x, frame.y, query])
 	else:
 		main._log("[STREAM] No screen plan from the host; requesting the last known size")
+
+## Connection Settings' "Start on" choice, applied once per Connect.
+func _apply_start_screen() -> void:
+	_start_outputs = ""
+	var host = main.settings.host
+	var can_virtual: bool = not _meteor.is_empty() and host.virtual_display_installed and host.virtual_display_max_count > 0
+	var start := StartScreen.plan(host.start_screen, can_virtual, host.known_monitors)
+	# A pick is for the next connection; after it, Connection Settings shows
+	# what the stream really started on, and later ones start as that one did.
+	host.start_screen = StartScreen.AS_LAST_TIME
+	if start.is_empty(): return
+	if start.virtual:
+		host.virtual_display_count = 1
+		host.virtual_only = true
+		main.screen_sources.set_start_virtual_size(host.start_virtual_size, host.start_virtual_refresh if host.virtual_refresh_supported else 0)
+		main._log("[STREAM] Starting on a virtual monitor (%s)" % ("PC size" if host.start_virtual_size == Vector2i.ZERO else "%dx%d" % [host.start_virtual_size.x, host.start_virtual_size.y]))
+		return
+	host.virtual_display_count = 0
+	host.virtual_only = false
+	_start_outputs = start.outputs
+	main._log("[STREAM] Starting on %s" % ("the PC's monitor " + start.outputs if not start.outputs.is_empty() else "the PC's main monitor"))
+	if start.fell_back:
+		main._log("[STREAM] No virtual monitor: %s" % ("Meteor isn't running" if _meteor.is_empty() else "Meteor can't make one"))
+		var text := tr("Virtual monitors need Nightfall Meteor on this PC. Using its monitor instead.")
+		main.ui_controller.show_temporary_status(text, 6.0)
+		if main.get("composition_toast"): main.composition_toast.show(text, main.get("xr_camera"), 6.0)
+
+## Keeps the PC's monitors and this stream's primary for Connection Settings.
+func _remember_monitors(layout: ScreenLayout) -> void:
+	var monitors := StartScreen.monitors_from_layout(layout, main.settings.host.known_monitors)
+	if not monitors.is_empty(): main.settings.host.known_monitors = monitors
+	var primary := StartScreen.describe_primary(layout)
+	if not primary.is_empty(): main.settings.host.last_primary = primary
 
 func _compute_capture_outputs() -> String:
 	if not main.layout or main.layout.source != &"host_manifest":
@@ -400,6 +441,10 @@ func meteor_mic_info() -> Dictionary:
 
 func meteor_address() -> String:
 	return _meteor_address
+
+## Whether this session streams through Meteor (its probe answered for this launch).
+func through_meteor() -> bool:
+	return not _meteor.is_empty() and not _meteor_address.is_empty()
 
 # The HTTPS port Meteor's proxy listens on for this host (what launch/resume use), or 0.
 func meteor_https_port() -> int:
@@ -518,6 +563,16 @@ func _refresh_key_alias(alias_id: String, host_id: String, key: String) -> void:
 var stream_host_address: String = ""
 
 # "USB Link", "Wi-Fi", "Ethernet", or "Network" when the platform can't tell.
+## The address the status line shows: the one the stream actually uses
+## (`streaming`), not what's typed in the address field (`typed`); "USB Link"
+## for the cable's link-local address.
+static func status_address(streaming: String, typed: String) -> String:
+	if streaming.to_lower().begins_with("fe80:"):
+		return "USB Link"
+	if not streaming.is_empty():
+		return streaming
+	return typed if not typed.is_empty() else "?"
+
 func connection_label() -> String:
 	if stream_host_address.to_lower().begins_with("fe80:"):
 		return "USB Link"
@@ -575,7 +630,7 @@ func _on_v2_launch_response(response: Dictionary):
 			main.restore_after_failed_connect("Pairing required for this host")
 			for h in _b().get_hosts():
 				if h.get("id") == _current_host_id:
-					var address := WelcomeScreen.pair_address(h.get("localaddress", ""), int(h.get("http_port", main.DEFAULT_PAIR_PORT)))
+					var address := WelcomeScreen.pair_address(repair_address(h, main.settings_controller.usb_link_up()), int(h.get("http_port", main.DEFAULT_PAIR_PORT)))
 					main._log("[PAIR] Host rejected the client certificate; starting pairing without clearing saved hosts")
 					main.welcome_screen.start_pair(address)
 					return
@@ -606,8 +661,15 @@ func _on_v2_launch_response(response: Dictionary):
 		# A missing session URL can mean capture/startup failed after TLS
 		# authentication succeeded. It is not evidence of an invalid pairing.
 		# Keep the saved host and let explicit pairing handle authentication.
-		main._ui_status_label.text = "Launch failed: " + str(msg)
-		main.welcome_screen.show_notice("Launch failed: " + str(msg))
+		var why := "Launch failed: " + str(msg)
+		if str(msg).to_lower().contains("connect"):
+			for h in _b().get_hosts():
+				if h.get("id") == _current_host_id:
+					var hint: String = main.settings_controller.usb_link_hint(h)
+					if not hint.is_empty():
+						why += "\n" + hint
+		main._ui_status_label.text = why
+		main.welcome_screen.show_notice(why)
 		return
 
 	_app_id_refreshed = false
@@ -675,7 +737,7 @@ func _on_v2_launch_response(response: Dictionary):
 		stream_config["bitrate"] = br
 	stream_config["packet_size"] = response.get("packet_size", 1024)
 	stream_config["streaming_remotely"] = response.get("streaming_remotely", 2)
-	stream_config["audio_configuration"] = response.get("audio_configuration", 0x0302CA)
+	stream_config["audio_configuration"] = response.get("audio_configuration", VirtualSurroundMath.audio_configuration(main.settings.surround_channels))
 	var codec_pref = main.settings.codec_preference
 	if codec_pref == 3:
 		stream_config["supported_video_formats"] = 0x10000
@@ -746,8 +808,11 @@ func _on_v2_launch_response(response: Dictionary):
 			# gates control both monitor selection and capture-aspect resolution.
 			main.settings.host.is_polaris_host = true
 			main.settings.host.native_resolution = host_layout.frame_size
+			main.settings.host.virtual_refresh_supported = host_layout.virtual_refresh_supported
 			main.ui_controller.update_monitor_tab()
 			main.settings_controller.refresh_resolution_btn_label()
+			_start_outputs = ""
+			_remember_monitors(host_layout)
 			main.state_manager.save_host_state()
 			main._log("[LAYOUT] Host manifest received: %d monitor(s), frame=%dx%d, desktop_bounds=%s" % [host_layout.monitors.size(), host_layout.frame_size.x, host_layout.frame_size.y, str(host_layout.desktop_bounds)])
 			for m in host_layout.enabled_monitors():
@@ -973,6 +1038,7 @@ func on_pair_pressed():
 		# native_resolution/resolution_scale_pct - the host's real desktop size
 		# comes from its display manifest (or the negotiated launch resolution)
 		# once actually connecting, and gets cached per-host for next time.
+		_connecting_fresh = true
 		await start_stream(paired_host_id, main._selected_app_id)
 	else:
 		main._ui_status_label.text = "Pairing with " + ip + "..."
@@ -985,6 +1051,15 @@ func on_pair_pressed():
 			main.welcome_screen.show_welcome_screen("server")
 			return
 		main.welcome_screen.show_pin_when_needed(str(pin))
+
+## Where to pair again with a saved host that rejected the saved pairing:
+## over the cable while USB Link is up and the host was found there (the
+## network may be off), otherwise its network address.
+static func repair_address(host: Dictionary, usb_link_up: bool) -> String:
+	var usb := str(host.get("usb_address", ""))
+	if usb_link_up and not usb.is_empty():
+		return usb
+	return str(host.get("localaddress", ""))
 
 # USB Link is IPv6 link-local only. Sunshine and Vibepollo listen on IPv4
 # unless address_family = both, so they refuse it; on Windows the USB network
@@ -1233,7 +1308,7 @@ func update_stats():
 			resize_stream_viewport(vw, vh)
 	var hw = _b().get_decode_mode()
 	var ip = main.get_node("%IPInput").text
-	var ip_display = ip if not ip.is_empty() else "?"
+	var ip_display = status_address(stream_host_address, ip)
 	var dropped = _b().get_frames_dropped()
 	var network_latency_ms = _b().get_network_latency_ms()
 	var bitrate_mbps = bitrate / 1000.0

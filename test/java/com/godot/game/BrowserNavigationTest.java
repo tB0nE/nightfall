@@ -41,13 +41,22 @@ public final class BrowserNavigationTest {
         equal(BrowserNavigation.drmService(null), null);
         equal(BrowserNavigation.drmNotice("Netflix").startsWith("Netflix uses DRM"), true);
         equal(BrowserNavigation.drmNotice(null).startsWith("This site's video uses DRM"), true);
-        equal(BrowserNavigation.userAgent("https://www.youtube.com/tv").contains("SMART-TV"), true);
-        equal(BrowserNavigation.userAgent("https://www.youtube.com/tv#/watch?v=x").contains("SMART-TV"), true);
-        equal(BrowserNavigation.userAgent("https://YOUTUBE.com/tv/"), BrowserNavigation.userAgent("https://www.youtube.com/tv"));
-        equal(BrowserNavigation.userAgent("https://www.youtube.com/"), null);
-        equal(BrowserNavigation.userAgent("https://www.youtube.com/tvshows"), null);
-        equal(BrowserNavigation.userAgent("https://evil.example/tv"), null);
-        equal(BrowserNavigation.userAgent(null), null);
+        String android = "Mozilla/5.0 (Linux; Android 14; Quest 3 Build/UP1A; wv) AppleWebKit/537.36 "
+                + "(KHTML, like Gecko) Version/4.0 Chrome/130.0.6723.102 Mobile Safari/537.36";
+        String desktop = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                + "Chrome/130.0.6723.102 Safari/537.36";
+        equal(BrowserNavigation.desktopAgent(android), desktop);
+        equal(BrowserNavigation.desktopAgent(desktop), null);
+        equal(BrowserNavigation.desktopAgent(null), null);
+        equal(BrowserNavigation.userAgent("https://www.youtube.com/tv", android).contains("SMART-TV"), true);
+        equal(BrowserNavigation.userAgent("https://www.youtube.com/tv#/watch?v=x", android).contains("SMART-TV"), true);
+        equal(BrowserNavigation.userAgent("https://YOUTUBE.com/tv/", android), BrowserNavigation.userAgent("https://www.youtube.com/tv", android));
+        equal(BrowserNavigation.userAgent("https://www.youtube.com/", android), desktop);
+        equal(BrowserNavigation.userAgent("https://m.youtube.com/watch?v=x", android), desktop);
+        equal(BrowserNavigation.userAgent("https://www.youtube.com/tvshows", android), desktop);
+        equal(BrowserNavigation.userAgent("https://notyoutube.com/", android), null);
+        equal(BrowserNavigation.userAgent("https://evil.example/tv", android), null);
+        equal(BrowserNavigation.userAgent(null, android), null);
         for (String[] app : BrowserNavigation.WEB_APPS) {
             equal(app.length, 2);
             equal(BrowserNavigation.allowed(app[1]) && app[1].startsWith("https://"), true);

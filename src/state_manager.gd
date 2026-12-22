@@ -17,7 +17,22 @@ func save_state():
 	save.save("user://app_state.cfg")
 	save_host_state()
 
+## Only this PC's settings, not its screen layout: for the welcome screens,
+## where main.layout is the welcome screen's own.
+func save_host_settings() -> void:
+	var ip = main.get_node("%IPInput").text
+	if ip.is_empty():
+		return
+	var save = ConfigFile.new()
+	save.load("user://host_state.cfg")
+	SettingsPersistence.write_host(save, ip, main.settings.host)
+	save.save("user://host_state.cfg")
+
 func save_host_state():
+	# A 3D room moves the screen onto its wall; never save that over the
+	# user's own placement.
+	if main.environment_manager and main.environment_manager.is_holding_screen():
+		return
 	var ip = main.get_node("%IPInput").text
 	if ip.is_empty():
 		return
@@ -94,6 +109,8 @@ func load_host_state(ip: String):
 	main.settings_controller.refresh_resolution_btn_label()
 	main.ui_controller.update_monitor_tab()
 	main.ui_controller.update_option_btn(main._ui_grip_scroll_btn, "On" if main.settings.grip_scroll_enabled else "Off")
+	main.ui_controller.update_option_btn(main._ui_button_guide_btn, "On" if main.settings.button_guide_enabled else "Off")
+	main.ui_controller.update_option_btn(main._ui_controller_models_btn, "On" if main.settings.controller_models_enabled else "Off")
 	main.ui_controller.update_option_btn(main._ui_extended_bitrate_btn, "On" if main.settings.extended_bitrate_limits else "Off")
 	main.settings_controller.normalize_desktop_encoding()
 	main.ui_controller.update_codec_btn()
@@ -145,8 +162,11 @@ func load_host_state(ip: String):
 						s.grid_mode = entry.get("grid_mode", s.grid_mode)
 						var gp = entry.get("grid_pos", [s.grid_pos.x, s.grid_pos.y])
 						s.grid_pos = Vector2i(gp[0], gp[1])
+						keep_in_reach(s)
 						s.apply_curvature()
 						break
+		if main.workspace_stability:
+			main.workspace_stability.bring_restored_into_view()
 		# The composition layer cylinder (the surface actually visible in the
 		# headset) is a separate node with its own world position/radius, only
 		# ever synced by an explicit update_cylinder_params() call - it does NOT
@@ -169,9 +189,11 @@ func load_host_state(ip: String):
 
 func sync_ui_to_settings(apply_runtime: bool = true):
 	if main.ui_controller:
-		main.ui_controller.update_option_btn(main._ui_pacing_btn, "On" if main.settings.balanced_pacing else "Off")
+		main.ui_controller.update_option_btn(main._ui_pacing_btn, AppSettings.PACING_LABELS[main.settings.frame_pacing])
 	if main.ui_controller:
 		main.ui_controller.update_option_btn(main._ui_grip_scroll_btn, "On" if main.settings.grip_scroll_enabled else "Off")
+		main.ui_controller.update_option_btn(main._ui_button_guide_btn, "On" if main.settings.button_guide_enabled else "Off")
+		main.ui_controller.update_option_btn(main._ui_controller_models_btn, "On" if main.settings.controller_models_enabled else "Off")
 		main.ui_controller.update_option_btn(main._ui_extended_bitrate_btn, "On" if main.settings.extended_bitrate_limits else "Off")
 	# Opening the menu only needs fresh labels. Reapplying shaders, ambient
 	# sources, and bezel geometry while a native/legacy viewport is live can
@@ -183,6 +205,8 @@ func sync_ui_to_settings(apply_runtime: bool = true):
 		main.ui_controller.update_option_btn(main._ui_hand_tracking_btn, main.tracking_mode_label())
 		main.ui_controller.update_option_btn(main._ui_curve_btn, main.curvature_labels[clampi(main.curvature, 0, main.curvature_labels.size() - 1)])
 		main.ui_controller.update_option_btn(main._ui_pt_btn, "On" if main.settings.passthrough_enabled else "Off")
+		if main.settings_controller:
+			main.settings_controller.sync_room_backgrounds()
 		main.ui_controller.update_option_btn(main._ui_bg_btn, main.background_labels[clampi(main.settings.background_mode, 0, main.background_labels.size() - 1)])
 		main.ui_controller.update_option_btn(main._ui_sharpen_btn, main.settings_controller.get_sharpen_label(main.settings.sharpen_mode))
 		main.ui_controller.update_option_btn(main._ui_brightness_btn, "%+d%%" % main.settings.brightness_pct)
@@ -210,6 +234,8 @@ func sync_ui_to_settings(apply_runtime: bool = true):
 			main.ui_controller.update_option_btn(main._ui_audio_boost_btn, main.settings_controller.get_audio_boost_label())
 		if main._ui_audio_output_btn:
 			main.ui_controller.update_option_btn(main._ui_audio_output_btn, main.settings_controller.get_audio_output_label())
+		if main._ui_surround_btn:
+			main.ui_controller.update_option_btn(main._ui_surround_btn, main.settings_controller.get_surround_label())
 		if main._ui_hdr_btn:
 			main.ui_controller.update_option_btn(main._ui_hdr_btn, "On" if main.settings.hdr_enabled else "Off")
 		if main._ui_microphone_btn:
@@ -312,10 +338,23 @@ func restore_placement(s: VRScreen) -> bool:
 	s.surface = int(entry.get("surface", 0))
 	s.surface_lat = float(entry.get("surface_lat", 0.0))
 	_restore_band(s, entry)
+	keep_in_reach(s)
 	s.apply_curvature()
 	if s.grid_mode and not entry.get("placement_grid_owned", false) and main.get("placement_grid") != null:
 		main.placement_grid.adhere(s) # A legacy grid cell: lay it on the current surface.
 	return true
+
+## A placement saved further away than the rays reach (older versions had no
+## limit) comes back within ReachLimit.MAX_DISTANCE, so it can be grabbed again.
+func keep_in_reach(s: VRScreen) -> void:
+	s.placement_radius = minf(s.placement_radius, ReachLimit.MAX_DISTANCE)
+	var viewer := Vector3.ZERO
+	if is_instance_valid(main.xr_camera) and main.xr_camera.is_inside_tree():
+		viewer = main.xr_camera.global_position
+	if s.is_inside_tree():
+		ReachLimit.pull_in(s, viewer)
+	else:
+		s.position = ReachLimit.clamp_position(s.position, viewer)
 
 ## Placements saved before the capsule grid: a sphere screen's latitude was
 ## its height over the radius.

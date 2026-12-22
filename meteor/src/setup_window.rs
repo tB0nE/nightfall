@@ -91,7 +91,7 @@ pub fn run(socket: Option<PathBuf>) -> i32 {
             .with_icon(egui::IconData { rgba, width: 128, height: 128 }),
         ..Default::default()
     };
-    let window = Window { shared: shared.clone(), runtime, frames: 0, steam_method: None };
+    let window = Window { shared: shared.clone(), runtime, frames: 0, steam_method: None, confirm: None, focused: true };
     let Some(font) = system_font() else {
         eprintln!("Can't open the Setup window: no system font found");
         return 1;
@@ -272,12 +272,27 @@ struct VdaStatus {
 struct SteamStatus {
     total: u32,
     ready: u32,
+    games: Vec<SteamGame>,
     error: Option<String>,
     game_running: bool,
     automatic_available: bool,
     automatic_selected: bool,
     automatic_configured: bool,
     steam_restart_required: bool,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+struct SteamGame {
+    name: String,
+}
+
+/// A step that changes the user's Steam games, waiting for their yes (#119).
+#[derive(Clone, Copy, PartialEq)]
+#[cfg_attr(windows, allow(dead_code))]
+enum Confirm {
+    LaunchOptions,
+    InstallAll,
 }
 
 #[derive(Default)]
@@ -289,6 +304,8 @@ struct Shared {
     working: Mutex<Option<(Row, String)>>,
     errors: Mutex<Vec<(Row, String)>>,
     restart: AtomicBool,
+    /// A refresh started on focus is still running.
+    refreshing: AtomicBool,
     host_download: Download,
     vda_download: Download,
 }
@@ -526,9 +543,10 @@ impl Shared {
 
     /// Everything this PC can use, in the order that needs: PCVR before the
     /// launch options that point at it. A failure doesn't stop the other rows.
-    fn install_all(&self, runtime: &tokio::runtime::Handle) {
+    /// Without `steam`, leaves the Steam launch options as they are.
+    fn install_all(&self, runtime: &tokio::runtime::Handle, steam: bool) {
         let status = self.status.lock().unwrap().clone();
-        for row in install_all_rows(&status) {
+        for row in install_all_rows(&status).into_iter().filter(|row| steam || *row != Row::Steam) {
             match row {
                 Row::Pcvr => self.install_pcvr(runtime),
                 Row::Host => self.use_host(Choice::Bundled),
@@ -639,9 +657,30 @@ struct Window {
     frames: u32,
     #[cfg_attr(windows, allow(dead_code))]
     steam_method: Option<SteamMethod>,
+    confirm: Option<Confirm>,
+    /// Whether the window had focus last frame.
+    focused: bool,
 }
 
 impl Window {
+    /// Coming back to the window rereads what may have changed outside it,
+    /// such as launch options edited in Steam.
+    fn refresh_on_focus(&mut self, ctx: &egui::Context, busy: bool) {
+        let focused = ctx.input(|i| i.viewport().focused).unwrap_or(true);
+        let gained = focused && !self.focused;
+        self.focused = focused;
+        if !gained || busy || self.shared.refreshing.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let shared = self.shared.clone();
+        let repaint = ctx.clone();
+        std::thread::spawn(move || {
+            shared.refresh(true);
+            shared.refreshing.store(false, Ordering::SeqCst);
+            repaint.request_repaint();
+        });
+    }
+
     fn spawn(&self, task: impl FnOnce(&Shared, &tokio::runtime::Handle) + Send + 'static) {
         let shared = self.shared.clone();
         let runtime = self.runtime.clone();
@@ -698,10 +737,14 @@ impl Window {
 impl Window {
     /// METEOR_SETUP_SCREENSHOT=<file.png> saves the window once it has loaded,
     /// then closes it, so a test can look at it without a person.
+    /// METEOR_SETUP_SCREENSHOT_CONFIRM=1 opens the launch options question first.
     fn screenshot_for_tests(&mut self, ctx: &egui::Context, busy: bool) {
         let Some(path) = std::env::var_os("METEOR_SETUP_SCREENSHOT") else { return };
         ctx.request_repaint_after(Duration::from_millis(100));
         self.frames += 1;
+        if self.frames == 1 && std::env::var_os("METEOR_SETUP_SCREENSHOT_CONFIRM").is_some() {
+            self.confirm = Some(Confirm::LaunchOptions);
+        }
         if !busy && self.frames == 5 {
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
         }
@@ -728,6 +771,67 @@ pub(crate) fn save_png(path: &std::path::Path, image: &egui::ColorImage) -> Resu
     Ok(())
 }
 
+impl Window {
+    /// Asks before Meteor edits the user's Steam games (#119).
+    fn confirm_dialog(&mut self, ctx: &egui::Context, status: &Status) {
+        let Some(confirm) = self.confirm else { return };
+        let steam = status.steam.clone().unwrap_or_default();
+        let games = if steam.total > 0 { format!("{} VR games", steam.total) } else { "the VR games Steam lists".to_string() };
+        let mut answer: Option<Option<bool>> = None;
+        let modal = egui::Modal::new(egui::Id::new("confirm_steam_options")).show(ctx, |ui| {
+            ui.set_max_width(480.0);
+            ui.heading("Change your games' launch options?");
+            ui.add_space(6.0);
+            ui.label(format!(
+                "Meteor adds its launcher to the Steam launch options of {games}, so they open in the headset. Your own options stay."
+            ));
+            if !steam.games.is_empty() {
+                egui::ScrollArea::vertical().max_height(120.0).show(ui, |ui| {
+                    for game in &steam.games {
+                        ui.small(format!("• {}", game.name));
+                    }
+                });
+            }
+            ui.add_space(6.0);
+            ui.label("Steam closes and reopens. A game started while Meteor isn't running starts normally.");
+            ui.label("To undo it, press Remove next to Steam launch options. Do that before deleting Meteor.");
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                let change = if steam.total > 0 { format!("Change {} games", steam.total) } else { "Change the games".to_string() };
+                match confirm {
+                    Confirm::LaunchOptions => {
+                        if ui.button(change).clicked() {
+                            answer = Some(Some(true));
+                        }
+                    }
+                    Confirm::InstallAll => {
+                        if ui.button(format!("Install All and {}", change.to_lowercase())).clicked() {
+                            answer = Some(Some(true));
+                        }
+                        if ui.button("Install All, leave games as they are").clicked() {
+                            answer = Some(Some(false));
+                        }
+                    }
+                }
+                if ui.button("Cancel").clicked() {
+                    answer = Some(None);
+                }
+            });
+        });
+        if answer.is_none() && modal.should_close() {
+            answer = Some(None);
+        }
+        let Some(answer) = answer else { return };
+        self.confirm = None;
+        match (confirm, answer) {
+            #[cfg(not(windows))]
+            (Confirm::LaunchOptions, Some(true)) => self.spawn(|shared, _| shared.steam_options("launch_options")),
+            (Confirm::InstallAll, Some(steam)) => self.spawn(move |shared, runtime| shared.install_all(runtime, steam)),
+            _ => {}
+        }
+    }
+}
+
 impl eframe::App for Window {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let status = self.shared.status.lock().unwrap().clone();
@@ -740,6 +844,8 @@ impl eframe::App for Window {
             ctx.request_repaint_after(Duration::from_millis(150));
         }
         self.screenshot_for_tests(ctx, busy);
+        self.refresh_on_focus(ctx, busy);
+        self.confirm_dialog(ctx, &status);
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.add_space(4.0);
             ui.heading("Set up Nightfall Meteor");
@@ -751,10 +857,14 @@ impl eframe::App for Window {
                 ui.add_sized(size, egui::Button::new(egui::RichText::new(label).size(18.0))).clicked()
             }).inner;
             if clicked {
-                self.spawn(|shared, runtime| shared.install_all(runtime));
+                if rows.contains(&Row::Steam) {
+                    self.confirm = Some(Confirm::InstallAll);
+                } else {
+                    self.spawn(|shared, runtime| shared.install_all(runtime, false));
+                }
             }
             if rows.contains(&Row::Steam) {
-                ui.small("Closes and reopens Steam to add the launch options.");
+                ui.small("Includes adding Meteor to your VR games' Steam launch options. You'll be asked first.");
             }
             if let Some(note) = install_all_note(&status) {
                 ui.horizontal_wrapped(|ui| {
@@ -824,15 +934,17 @@ impl eframe::App for Window {
                 let method=*method;
                 match method {
                     SteamMethod::LaunchOptions => {
+                        let mut ask=false;
                         self.row(ui,Row::Steam,"Steam launch options","Default method: update launch options for your VR games",&steam_state,busy,|ui| {
                             if ui.add_enabled(status.steam.is_some() && (steam.total>0 || steam.automatic_selected),egui::Button::new("Update launch options")).clicked() {
-                                self.spawn(|shared,_|shared.steam_options("launch_options"));
+                                ask=true;
                             }
                             if !steam.automatic_selected && steam.ready>0 && ui.button("Remove").clicked() {
                                 self.spawn(|shared,_|shared.steam_options("remove"));
                             }
                         });
-                        ui.small("Closes and reopens Steam. Switching back restores the experimental launcher changes; game-specific options are kept.");
+                        if ask {self.confirm=Some(Confirm::LaunchOptions);}
+                        ui.small("Closes and reopens Steam. Remove takes Meteor out of the games again; do that before deleting Meteor. Switching back restores the experimental launcher changes; game-specific options are kept.");
                     }
                     SteamMethod::Automatic => {
                         let state=if steam.automatic_configured {

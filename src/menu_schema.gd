@@ -11,7 +11,6 @@ const CHOICE_ACTIONS := {
 	&"toggle_hand_tracking": &"tracking",
 	&"on_ai_3d_cursor_position_toggled": &"cursor_position",
 	&"on_language_pressed": &"language",
-	&"cycle_background": &"background",
 	&"cycle_cursor_mode": &"cursor",
 	&"cycle_steady": &"steady",
 	&"cycle_double_click_mode": &"double_click",
@@ -23,6 +22,7 @@ const CHOICE_ACTIONS := {
 	&"cycle_sharpen_mode": &"sharpen",
 	&"cycle_audio_boost": &"volume",
 	&"cycle_audio_output": &"audio_output",
+	&"cycle_surround": &"surround",
 	&"cycle_idle_timeout": &"idle",
 	&"cycle_passthrough_fade": &"pt_fade",
 	&"cycle_curvature": &"curve",
@@ -65,7 +65,7 @@ static func get_tabs() -> Array:
 			{
 				"node_name": &"DispRow2",
 				"options": [
-					_option(&"_ui_bg_btn", "Background", "Black", "Choose the virtual background used when passthrough is off.", TARGET_SETTINGS, &"cycle_background"),
+					_option(&"_ui_bg_btn", "Background", "Black", "Choose the virtual background used when passthrough is off.", TARGET_UI, &"open_background_menu"),
 					_option(&"_ui_ambient_btn", "Ambient", "Off", "Add screen lighting using a fixed, slowly sampled, or live sampled colour.", TARGET_SETTINGS, &"cycle_ambient_mode"),
 					_option(&"_ui_ambient_color_btn", "Colour", "White", "Choose the fixed ambient colour. Available in Static mode only.", TARGET_SETTINGS, &"cycle_ambient_color"),
 					_option(&"_ui_pt_fade_btn", "PT Fade", "Off", "Darken your surroundings in passthrough so the screen stands out.", TARGET_SETTINGS, &"cycle_passthrough_fade"),
@@ -83,7 +83,7 @@ static func get_tabs() -> Array:
 					_option(&"_ui_res_btn", "Default Res", "100%", "Choose the resolution requested from the host.", TARGET_SETTINGS, &"cycle_resolution"),
 					_option(&"_ui_fps_btn", "FPS", "72", "Choose the stream frame rate and matching headset refresh rate.", TARGET_SETTINGS, &"cycle_fps"),
 					_option(&"_ui_bitrate_btn", "Bitrate", "Auto", "Control stream bandwidth and image quality.", TARGET_SETTINGS, &"cycle_bitrate"),
-					_option(&"_ui_pacing_btn", "Balanced Pacing", "Off", "Smooths frame delivery with extra delay.", TARGET_SETTINGS, &"toggle_balanced_pacing", OS.get_name() == "Android"),
+					_option(&"_ui_pacing_btn", "Frame Pacing", "Low Latency", "Smooths out judder. Low Latency adds little delay; Balanced adds more.", TARGET_SETTINGS, &"cycle_frame_pacing", OS.get_name() == "Android"),
 				],
 			},
 			{
@@ -191,6 +191,8 @@ static func get_tabs() -> Array:
 				"options": [
 					_option(&"_ui_grip_scroll_btn", "Grip Scroll", "Off", "Grip-drag to scroll, replacing right-click. Mapping must be off.", TARGET_SETTINGS, &"toggle_grip_scroll"),
 					_option(&"_ui_double_click_btn", "Double Click", "Standard", "Choose how double-click input is triggered.", TARGET_SETTINGS, &"cycle_double_click_mode"),
+					_option(&"_ui_button_guide_btn", "Button Guide", "On", "Show what the controller buttons do, beside the screen.", TARGET_SETTINGS, &"toggle_button_guide"),
+					_option(&"_ui_controller_models_btn", "Controller Models", "On", "Show the controllers in your hands, not only their pointers.", TARGET_SETTINGS, &"toggle_controller_models"),
 				],
 			},
 			{
@@ -222,9 +224,10 @@ static func get_tabs() -> Array:
 			},
 			{
 				"node_name": &"SettingsMicrophoneRow",
-				"title": "Microphone",
+				"title": "Audio",
 				"options": [
 					_option(&"_ui_microphone_btn", "Microphone", "Off", "Send the headset microphone to the PC through Nightfall Meteor.", TARGET_SETTINGS, &"toggle_microphone"),
+					_option(&"_ui_surround_btn", "Surround", "Off", "Hear 5.1 or 7.1 sound as speakers around the screen; reconnects.", TARGET_SETTINGS, &"cycle_surround"),
 					_option(&"_ui_audio_output_btn", "Audio Output", "Native", "Compare Native / AudioTrack playback; reconnects. Test with Volume: Normal.", TARGET_SETTINGS, &"cycle_audio_output", OS.get_name() == "Android"),
 				],
 			},

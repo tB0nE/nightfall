@@ -43,6 +43,14 @@ class FakeSources extends RefCounted:
 	func can_edit_browser_tab_resolution(_screen): return edit_browser_resolution
 	var add_monitor_allowed := false
 	func can_add_monitor_screen(_virtual := false): return add_monitor_allowed
+	var refresh_supported := false
+	var next_virtual_refresh := 0
+	var edit_refresh := 0
+	var VIRTUAL_REFRESH_RATES: Array[int] = [240, 360, 480, 1000]
+	func virtual_refresh_supported(): return refresh_supported
+	func can_edit_monitor_tab_refresh(_screen): return refresh_supported
+	func monitor_tab_refresh(_screen): return edit_refresh
+	func set_monitor_tab_refresh(_screen, hz): edit_refresh = hz
 
 class FakeMain extends Node3D:
 	var browser_prototype := FakeBrowser.new()
@@ -343,6 +351,37 @@ func _init():
 	strip.update(owner.primary_screen,surface,margin,true)
 	strip.invoke(&"virtual:size:0")
 	assert(owner.screen_sources.placements[-1] == {"kind": &"virtual", "size": Vector2i(1920,1080), "title": "Virtual 1920 × 1080"})
+	# Windows hosts: the refresh is picked before the size, which makes the monitor.
+	owner.screen_sources.refresh_supported = true
+	owner.screen_sources.next_virtual_refresh = 480
+	strip.invoke(&"tab:virtual")
+	assert(owner.screen_sources.next_virtual_refresh == 0, "A new monitor starts at the host's refresh")
+	strip.update(owner.primary_screen,surface,margin,true)
+	var refresh_titles := {}
+	for item in strip._items: refresh_titles[String(item.action)] = item.title
+	assert(refresh_titles.get("virtual:refresh") == "Refresh: Default  ›")
+	strip.invoke(&"virtual:refresh")
+	assert(strip.popup == "virtual_refresh")
+	strip.update(owner.primary_screen,surface,margin,true)
+	var hz_actions := []
+	for item in strip._items: if String(item.action).begins_with("virtual:hz:"): hz_actions.append(String(item.action))
+	assert(hz_actions == ["virtual:hz:0","virtual:hz:240","virtual:hz:360","virtual:hz:480","virtual:hz:1000"])
+	strip.invoke(&"virtual:hz:360")
+	assert(strip.popup == "virtual_resolution" and owner.screen_sources.next_virtual_refresh == 360)
+	strip.update(owner.primary_screen,surface,margin,true)
+	for item in strip._items: if item.action == &"virtual:refresh": assert(item.title == "Refresh: 360 Hz  ›")
+	# Modify Screen applies it to that monitor at once.
+	strip._virtual_kind = "edit"
+	strip.popup = "virtual_refresh"
+	strip.update(owner.primary_screen,surface,margin,true)
+	strip.invoke(&"virtual:hz:1000")
+	assert(owner.screen_sources.edit_refresh == 1000 and strip.popup == "")
+	strip._virtual_kind = "screen"
+	owner.screen_sources.refresh_supported = false
+	owner.screen_sources.next_virtual_refresh = 0
+	strip.popup = "virtual_resolution"
+	strip.update(owner.primary_screen,surface,margin,true)
+	for item in strip._items: assert(item.action != &"virtual:refresh", "Hosts that can't take a refresh don't offer one")
 	# Vertical Orientation turns every size on its side, Default included.
 	strip.popup = "virtual_resolution"
 	strip.update(owner.primary_screen,surface,margin,true)

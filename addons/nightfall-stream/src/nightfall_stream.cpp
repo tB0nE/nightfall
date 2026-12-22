@@ -353,8 +353,8 @@ bool NightfallStream::configure_presentation_gate(bool enabled) {
     return stream_connection_ && stream_connection_->configure_presentation_gate(enabled);
 }
 
-bool NightfallStream::configure_display_pacing(bool enabled, int queue_capacity, bool xr_clock) {
-    return stream_connection_ ? stream_connection_->configure_display_pacing(enabled, queue_capacity, xr_clock) : !enabled;
+bool NightfallStream::configure_display_pacing(bool enabled, int queue_capacity, bool xr_clock, bool two_phase) {
+    return stream_connection_ ? stream_connection_->configure_display_pacing(enabled, queue_capacity, xr_clock, two_phase) : !enabled;
 }
 int NightfallStream::get_display_pacing_clock() {
     return stream_connection_ ? stream_connection_->get_display_pacing_clock() : -1;
@@ -775,7 +775,7 @@ void NightfallStream::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_decoder"), &NightfallStream::get_decoder);
     ClassDB::bind_method(D_METHOD("get_texture_uploader"), &NightfallStream::get_texture_uploader);
     ClassDB::bind_method(D_METHOD("configure_presentation_gate", "enabled"), &NightfallStream::configure_presentation_gate);
-    ClassDB::bind_method(D_METHOD("configure_display_pacing", "enabled", "queue_capacity", "xr_clock"), &NightfallStream::configure_display_pacing, DEFVAL(2), DEFVAL(false));
+    ClassDB::bind_method(D_METHOD("configure_display_pacing", "enabled", "queue_capacity", "xr_clock", "two_phase"), &NightfallStream::configure_display_pacing, DEFVAL(2), DEFVAL(false), DEFVAL(false));
     ClassDB::bind_method(D_METHOD("get_display_pacing_capacity"), &NightfallStream::get_display_pacing_capacity);
     ClassDB::bind_method(D_METHOD("get_display_pacing_clock"), &NightfallStream::get_display_pacing_clock);
     ClassDB::bind_method(D_METHOD("is_display_pacing_active"), &NightfallStream::is_display_pacing_active);

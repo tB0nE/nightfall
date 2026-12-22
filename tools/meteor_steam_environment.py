@@ -96,6 +96,11 @@ def integration_lock(state):
 
 def registration_module(state):
     # Kept outside the XR installation so remove still works after runtime removal.
+    # A newer copy beside this tool replaces it, so fixes reach older setups.
+    shipped = Path(__file__).resolve().parent.parent/'test/xr_runtime_registration.py'
+    stored = state/'registration.py'
+    if shipped.is_file() and (not stored.is_file() or shipped.read_bytes()!=stored.read_bytes()):
+        shutil.copy2(shipped,stored)
     spec = importlib.util.spec_from_file_location('steam_registration',state/'registration.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -129,7 +134,8 @@ def status(state):
         destination = Path(value['destination'])
         try:
             meta = destination.lstat()
-            owned = ([meta.st_dev,meta.st_ino]==value['owned'] and
+            # Inode only: st_dev changes across reboots on btrfs subvolumes.
+            owned = (meta.st_ino==value['owned'][-1] and
                      hashlib.sha256(destination.read_bytes()).hexdigest()==value['digest'])
         except OSError:
             owned = False

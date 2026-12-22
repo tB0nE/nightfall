@@ -75,7 +75,7 @@ public:
     Ref<FfmpegDecoder> get_decoder() const;
     Ref<TextureUploader> get_texture_uploader() const;
     bool configure_presentation_gate(bool enabled);
-    bool configure_display_pacing(bool enabled, int queue_capacity = 2, bool xr_clock = false);
+    bool configure_display_pacing(bool enabled, int queue_capacity = 2, bool xr_clock = false, bool two_phase = false);
     int get_display_pacing_clock();
     int get_display_pacing_capacity();
     bool is_display_pacing_active();

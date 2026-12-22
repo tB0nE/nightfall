@@ -84,6 +84,30 @@ class SteamLauncherTests(unittest.TestCase):
                 if wrapper.poll() is None: wrapper.kill()
                 wrapper.communicate()
 
+    def test_game_runs_normally_when_meteor_is_not_running(self):
+        import fcntl
+        with tempfile.TemporaryDirectory() as directory:
+            config=Path(directory)/"config"
+            (config/"nightfall-meteor").mkdir(parents=True)
+            environment={**os.environ,"XDG_CONFIG_HOME":str(config),"HOME":directory,"SteamAppId":"438100"}
+            wrapper=[sys.executable,str(ROOT/"tools/meteor_xr.py"),"steam-run","--app-id","auto","--wait","5","--",
+                     sys.executable,"-c","raise SystemExit(7)"]
+            # No lock file (Meteor never ran, or was removed), then a lock nobody holds.
+            for _ in range(2):
+                started=time.monotonic()
+                result=subprocess.run(wrapper,env=environment,capture_output=True,text=True,timeout=10)
+                self.assertEqual(result.returncode,7,result.stderr)
+                self.assertIn("starts normally",result.stdout)
+                self.assertLess(time.monotonic()-started,3)
+                (config/"nightfall-meteor/meteor.lock").touch()
+            # A running Meteor holds the lock: the wrapper waits for the headset as before.
+            sys.path.insert(0,str(ROOT/"tools"))
+            from meteor_xr import meteor_running
+            with open(config/"nightfall-meteor/meteor.lock","rb") as held:
+                fcntl.flock(held,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                self.assertTrue(meteor_running({"XDG_CONFIG_HOME":str(config)}))
+            self.assertFalse(meteor_running({"XDG_CONFIG_HOME":str(config)}))
+
     def test_game_stops_when_local_steam_wrapper_disappears(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)

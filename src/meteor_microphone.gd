@@ -22,6 +22,7 @@ var _retry_at := 0.0
 var _last_error := ""
 var _log_at := 0.0
 var _logged_packets := 0
+var _told_unavailable := false
 var _peak := 0.0
 
 func _init(owner) -> void:
@@ -81,8 +82,18 @@ func set_paused(paused: bool) -> void:
 func process() -> void:
 	if not is_supported():
 		return
+	main.ui_controller.update_microphone_available()
 	var native = _native()
 	var offer: Dictionary = main.stream_manager.meteor_mic_info() if main.stream_manager else {}
+	# Turned on earlier, now streaming through a Meteor that can't take it: say so once (#124).
+	if main.settings.microphone_enabled and main.is_streaming and offer.is_empty() \
+			and main.stream_manager.through_meteor():
+		if not _told_unavailable:
+			_told_unavailable = true
+			main._log("[METEOR-MIC] Microphone is on, but this PC offers none")
+			main.composition_toast.show("This PC has no Nightfall microphone.\nCheck that Meteor is running.", main.xr_camera, 4.0)
+	elif not main.is_streaming:
+		_told_unavailable = false
 	var wanted: bool = native != null and main.settings.microphone_enabled and main.is_streaming \
 		and not offer.is_empty() and not _paused and has_permission()
 	if not wanted:

@@ -30,13 +30,16 @@ function RulesFor([string]$path) {
         Where-Object { $_.Direction -eq 'Inbound' })
 }
 
-# The profiles of the networks with a default route: where the Quest connects from.
+# Include local-only networks too: USB Link has no default route, but its
+# Public profile still decides whether the Quest can reach the host.
 function ActiveProfiles {
-    $categories = @(Get-NetIPConfiguration -ErrorAction SilentlyContinue |
-        Where-Object { $_.IPv4DefaultGateway -or $_.IPv6DefaultGateway } |
-        ForEach-Object { $_.NetProfile.NetworkCategory } | Where-Object { $null -ne $_ })  # Public is 0
+    $categories = @(Get-NetConnectionProfile -ErrorAction SilentlyContinue |
+        Where-Object { "$($_.IPv4Connectivity)" -ne 'Disconnected' -or "$($_.IPv6Connectivity)" -ne 'Disconnected' } |
+        ForEach-Object { $_.NetworkCategory } | Where-Object { $null -ne $_ })  # Public is 0
     if (-not $categories.Count) {
-        $categories = @(Get-NetConnectionProfile -ErrorAction SilentlyContinue | ForEach-Object { $_.NetworkCategory })
+        $categories = @(Get-NetIPConfiguration -All -ErrorAction SilentlyContinue |
+            Where-Object { $_.NetAdapter.Status -eq 'Up' } |
+            ForEach-Object { $_.NetProfile.NetworkCategory } | Where-Object { $null -ne $_ })
     }
     @($categories | ForEach-Object { if ("$_" -eq 'DomainAuthenticated') { 'Domain' } else { "$_" } } | Select-Object -Unique)
 }

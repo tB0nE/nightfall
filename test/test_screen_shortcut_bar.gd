@@ -6,6 +6,8 @@ func _init():
 	_test_contextual_reveal_state()
 	_test_independent_hover_delays()
 	_test_pointer_target_metadata()
+	_test_microphone_availability()
+	_test_freed_screen_forgotten()
 	print("All screen_shortcut_bar tests passed")
 	quit()
 
@@ -14,10 +16,10 @@ func _test_layout_order() -> void:
 	var order := ScreenShortcutBar.VISIBLE_ACTIONS
 	for i in order.size() - 1:
 		assert(x.call(order[i]) < x.call(order[i + 1]), "%s left of %s" % [order[i], order[i + 1]])
-	# Three each side, mirrored.
-	for i in 3:
-		assert(x.call(order[i + 1]) < 0.0 and x.call(order[6 - i]) > 0.0)
-		assert(is_equal_approx(-x.call(order[i + 1]), x.call(order[6 - i])))
+	# Four each side, mirrored: the pin on the far left, Background on the far right.
+	for i in 4:
+		assert(x.call(order[i]) < 0.0 and x.call(order[7 - i]) > 0.0)
+		assert(is_equal_approx(-x.call(order[i]), x.call(order[7 - i])))
 	var half_hit = ScreenShortcutBar.HIT_SIZE_RATIO * 0.5
 	var half_bar = ScreenShortcutBar.BAR_WIDTH_RATIO * 0.5
 	assert(x.call(ScreenShortcutBar.ACTION_KEYBOARD) + half_hit < -half_bar)
@@ -25,14 +27,14 @@ func _test_layout_order() -> void:
 	for i in order.size() - 1:
 		assert(x.call(order[i]) + half_hit < x.call(order[i + 1]) - half_hit)
 	# The strip (and its composition viewport) holds the outermost icons.
-	assert(x.call(ScreenShortcutBar.ACTION_MENU) + half_hit <= ScreenShortcutBar.STRIP_WIDTH_RATIO * 0.5)
+	assert(x.call(ScreenShortcutBar.ACTION_BACKGROUND) + half_hit <= ScreenShortcutBar.STRIP_WIDTH_RATIO * 0.5)
 	var px_per_width := ScreenShortcutBar.COMP_VIEWPORT_SIZE.x / ScreenShortcutBar.STRIP_WIDTH_RATIO
 	var px_per_height := ScreenShortcutBar.COMP_VIEWPORT_SIZE.y / ScreenShortcutBar.STRIP_HEIGHT_RATIO
 	assert(absf(px_per_width - px_per_height) / px_per_height < 0.01, "the viewport keeps the strip's aspect")
 	# The dark backdrop covers every icon and fits the strip's viewport.
 	var backdrop := ScreenShortcutBar.backdrop_size_ratio()
 	assert(backdrop.x <= ScreenShortcutBar.STRIP_WIDTH_RATIO and backdrop.y <= ScreenShortcutBar.STRIP_HEIGHT_RATIO)
-	assert(backdrop.x * 0.5 > x.call(ScreenShortcutBar.ACTION_MENU) + ScreenShortcutBar.ICON_SIZE_RATIO * 0.5)
+	assert(backdrop.x * 0.5 > x.call(ScreenShortcutBar.ACTION_BACKGROUND) + ScreenShortcutBar.ICON_SIZE_RATIO * 0.5)
 	assert(backdrop.y > ScreenShortcutBar.ICON_SIZE_RATIO)
 
 func _test_visible_actions() -> void:
@@ -44,6 +46,7 @@ func _test_visible_actions() -> void:
 		ScreenShortcutBar.ACTION_SBS,
 		ScreenShortcutBar.ACTION_AI_3D,
 		ScreenShortcutBar.ACTION_MENU,
+		ScreenShortcutBar.ACTION_BACKGROUND,
 	])
 
 func _test_contextual_reveal_state() -> void:
@@ -130,3 +133,35 @@ func _test_independent_hover_delays() -> void:
 	assert(bar.browser_is_revealed(screen) and bar.pointed_screen == null)
 	screen.free()
 	owner.free()
+
+class MicStream extends RefCounted:
+	var offer := {}
+	func meteor_mic_info() -> Dictionary: return offer
+
+class MicOwner extends Node3D:
+	var is_streaming := false
+	var stream_manager := MicStream.new()
+	var settings_controller: SettingsController
+
+## The microphone is greyed out only while streaming from a PC without one.
+func _test_microphone_availability() -> void:
+	var owner := MicOwner.new()
+	owner.settings_controller = SettingsController.new(owner)
+	var bar := ScreenShortcutBar.new(owner)
+	assert(bar._is_usable(ScreenShortcutBar.ACTION_MIC))
+	owner.is_streaming = true
+	assert(not bar._is_usable(ScreenShortcutBar.ACTION_MIC))
+	assert(bar._is_usable(ScreenShortcutBar.ACTION_MENU))
+	owner.stream_manager.offer = {"port": 1}
+	assert(bar._is_usable(ScreenShortcutBar.ACTION_MIC))
+	owner.free()
+## A screen freed while its controls showed is forgotten at the next frame.
+func _test_freed_screen_forgotten() -> void:
+	var shortcuts := ScreenShortcutBar.new(Node3D.new())
+	var screen := VRScreen.new()
+	shortcuts.reveal_controls(screen)
+	shortcuts.reveal_browser(screen)
+	screen.free()
+	shortcuts.begin_pointer_frame(0.01)
+	assert(shortcuts.revealed_screen == null and shortcuts.pointed_screen == null and shortcuts.browser_screen == null)
+	assert(not shortcuts.controls_are_revealed(null))

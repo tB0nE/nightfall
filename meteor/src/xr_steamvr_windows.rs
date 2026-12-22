@@ -10,7 +10,7 @@ pub(crate) const KEYS: &[&str] = &[
     "METEOR_XR_CODEC", "METEOR_XR_BITRATE_MBPS", "METEOR_XR_ASYNC_DELIVERY",
     "METEOR_XR_TRACKED_SCENE", "METEOR_WINDOWS_SESSION_MARKER", "METEOR_STEAMVR_READY_FILE",
     "METEOR_STEAMVR_DIRECT", "METEOR_XR_HEADSET_OPTICS", "METEOR_XR_CONTROLLERS",
-    "METEOR_XR_TOUCH_INPUTS", "METEOR_XR_HAPTICS",
+    "METEOR_XR_TOUCH_INPUTS", "METEOR_XR_HAPTICS", "METEOR_XR_HAND_JOINTS",
 ];
 static SETTINGS: Mutex<Option<Vec<u8>>> = Mutex::new(None);
 #[cfg(test)]
@@ -132,6 +132,14 @@ pub(crate) fn start(root:Option<&std::path::Path>) -> io::Result<Broker> {
         assert!(encode(&[(KEYS[0].into(), "a".into()), (KEYS[0].into(), "b".into())]).is_err());
         let bytes = encode(&[(KEYS[0].into(), "C:\\路径\\tracking.dll".into())]).unwrap();
         assert_eq!(u16::from_le_bytes(bytes[..2].try_into().unwrap()) as usize, KEYS[0].len());
+    }
+    /// The driver refuses a whole session over one key it doesn't know, and
+    /// SteamVR then finds no headset (METEOR_XR_HAND_JOINTS, 0.9.3).
+    #[test] fn driver_accepts_every_key_meteor_sends() {
+        let header = include_str!("../../test/steamvr-driver/bootstrap.h");
+        let list = &header[header.find("inline bool allowed(").unwrap()..];
+        let list = &list[..list.find("};").unwrap()];
+        for key in KEYS { assert!(list.contains(&format!("\"{key}\"")), "driver's bootstrap.h doesn't allow {key}"); }
     }
     #[tokio::test] async fn bootstrap_is_idle_without_a_published_session() {
         tokio::time::timeout(Duration::from_secs(5), async {

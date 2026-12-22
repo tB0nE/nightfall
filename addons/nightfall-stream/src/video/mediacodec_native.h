@@ -17,6 +17,7 @@
 #include "frame_timing_trace.h"
 #include "presentation_gate.h"
 #include "display_pacing_queue.h"
+#include "two_phase_latch.h"
 #include "android_display_pacer.h"
 
 namespace godot {
@@ -62,7 +63,7 @@ public:
     bool dequeue_frame(NativeDecodedFrame &out_frame, int64_t timeout_us = 5000);
     bool configure_presentation_gate(bool enabled);
     void tick_presentation_gate(int64_t target, int64_t period);
-    bool configure_display_pacing(bool enabled, int queue_capacity = 2, bool xr_clock = false);
+    bool configure_display_pacing(bool enabled, int queue_capacity = 2, bool xr_clock = false, bool two_phase = false);
     int get_display_pacing_clock();
     void tick_xr_pacing();
     int get_display_pacing_capacity();
@@ -98,6 +99,10 @@ private:
     AndroidDisplayPacer display_pacer_;
     std::mutex display_control_mutex_;
     bool display_xr_clock_=false;
+    // Two-phase latch (XR clock only); guarded by event_mutex_.
+    bool two_phase_enabled_=false;
+    TwoPhaseLatch two_phase_;
+    int64_t two_phase_last_direct_pts_us_=-1;
     bool display_pacing_enabled_=false; // Guarded by event_mutex_.
     int frame_rate_=60;
     int64_t display_start_ns_=0,last_display_tick_ns_=0;

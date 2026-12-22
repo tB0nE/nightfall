@@ -13,6 +13,10 @@ app shortcuts to that hand. PCVR games use their own bindings.
 - Right thumbstick Y scrolls. Optional **Grip Scroll** replaces right-click
   with grip-drag scrolling; controller mapping must be off. It is off by default.
 - B toggles the menu and A toggles the keyboard with the default primary hand.
+- In a 3D room (Background › Environments or Custom), pushing the right
+  thumbstick left or right turns the room smoothly around you; your screens
+  stay put unless the room holds them. A push that's mostly up or down still
+  scrolls. Off while controller mapping is on.
 - Right thumbstick click toggles SBS off/on using the last Stretch or Crop mode
   chosen in the menu. It does not cycle between Stretch and Crop.
 - Point at grab bars or corner handles to move or resize screens. Browser
@@ -46,6 +50,10 @@ The face-button layouts are:
 Alternate Mode can be **Tilt**, **Head** or **None**. Tilt the relevant
 controller outward, or bring it close to your head, to use that hand's
 alternate mapping. The activation help describes the selected mode.
+
+While playing, the buttons' current actions show on either side of the main
+screen and change as you tilt. **Button Guide** in the Advanced Settings'
+Input section turns this off.
 
 KBM maps the left stick to WASD, left trigger to Shift, left grip to Ctrl,
 A to Space, B to R, X to E, Y to F and left Menu to Esc. Pointer control remains

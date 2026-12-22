@@ -8,10 +8,13 @@ const ACTION_MENU: StringName = &"menu"
 const ACTION_KEYBOARD: StringName = &"keyboard"
 const ACTION_MIC: StringName = &"mic"
 const ACTION_AI_3D: StringName = &"ai_3d"
+const ACTION_BACKGROUND: StringName = &"background"
 
-const ACTIONS: Array[StringName] = [ACTION_SBS, ACTION_PAD, ACTION_MENU, ACTION_KEYBOARD, ACTION_MIC, ACTION_AI_3D, ACTION_PIN]
-# Three each side of the grab bar, plus a contextual PCVR pin on the left.
-const VISIBLE_ACTIONS: Array[StringName] = [ACTION_PIN, ACTION_MIC, ACTION_PAD, ACTION_KEYBOARD, ACTION_SBS, ACTION_AI_3D, ACTION_MENU]
+const ACTIONS: Array[StringName] = [ACTION_SBS, ACTION_PAD, ACTION_MENU, ACTION_KEYBOARD, ACTION_MIC, ACTION_AI_3D, ACTION_PIN, ACTION_BACKGROUND]
+# Three each side of the grab bar, a pin on the left while streaming (the PC VR
+# desktop pin in a game, otherwise the screens follow the viewer:
+# WorkspaceFollow), and Background on the far right.
+const VISIBLE_ACTIONS: Array[StringName] = [ACTION_PIN, ACTION_MIC, ACTION_PAD, ACTION_KEYBOARD, ACTION_SBS, ACTION_AI_3D, ACTION_MENU, ACTION_BACKGROUND]
 const ICONS := {
 	ACTION_PIN: preload("res://src/assets/screen_shortcuts/pin.svg"),
 	ACTION_SBS: preload("res://src/assets/screen_shortcuts/sbs.svg"),
@@ -20,6 +23,7 @@ const ICONS := {
 	ACTION_KEYBOARD: preload("res://src/assets/screen_shortcuts/keyboard.svg"),
 	ACTION_MIC: preload("res://src/assets/screen_shortcuts/mic.svg"),
 	ACTION_AI_3D: preload("res://src/assets/screen_shortcuts/ai3d.svg"),
+	ACTION_BACKGROUND: preload("res://src/assets/screen_shortcuts/background.svg"),
 }
 # Shown at the microphone icon's top right while audio reaches Meteor.
 const LIVE_DOT := preload("res://src/assets/screen_shortcuts/live_dot.svg")
@@ -35,6 +39,8 @@ const IDLE_COLOR := Color(1.0, 1.0, 1.0, 0.45)
 const HOVER_COLOR := Color(1.0, 1.0, 1.0, 0.9)
 const ACTIVE_COLOR := Color(0.32, 0.64, 1.0, 0.9)
 const ACTIVE_HOVER_COLOR := ACTIVE_COLOR
+# An action that can do nothing just now; pressing it says why.
+const UNAVAILABLE_COLOR := Color(1.0, 1.0, 1.0, 0.13)
 const PRIMARY_BAR_COLOR := Color(0.55, 0.78, 1.0)
 # A dark rounded panel behind the revealed icons, so the faint white icons
 # stay visible against a bright passthrough room (a white wall).
@@ -203,6 +209,13 @@ func _make_live_dot() -> MeshInstance3D:
 	return dot
 
 func begin_pointer_frame(delta: float = 0.0) -> void:
+	# A screen removed while its controls showed (closing the last monitor tab
+	# ends the stream) leaves a freed reference. It tests false, so the timers
+	# below never clear it, and passing it on as a VRScreen fails every frame:
+	# no screen's controls updated again until restart.
+	if not is_instance_valid(browser_screen): browser_screen = null
+	if not is_instance_valid(revealed_screen): revealed_screen = null
+	if not is_instance_valid(pointed_screen): pointed_screen = null
 	_hover_clock += maxf(delta, 0.0)
 	_hover_frame += 1
 	if browser_screen:
@@ -275,14 +288,25 @@ func set_hover(action: StringName) -> void:
 
 func action_available(action: StringName) -> bool:
 	if action != ACTION_PIN: return true
+	return _pcvr_pin_available() or _follow_pin_available()
+
+## The PC VR pin: keep the desktop over the game.
+func _pcvr_pin_available() -> bool:
 	var handover = main.get("pcvr_handover")
 	return handover != null and handover.state == PCVRWorkspaceHandover.State.ACTIVE and handover.desktop_visible
+
+## The desktop pin: the screens follow the viewer as they walk (WorkspaceFollow).
+func _follow_pin_available() -> bool:
+	var handover = main.get("pcvr_handover")
+	if handover != null and handover.state != PCVRWorkspaceHandover.State.IDLE: return false
+	return main.get("workspace_follow") != null and main.is_streaming
 
 func invoke(action: StringName) -> void:
 	if not action_available(action): return
 	match action:
 		ACTION_PIN:
-			main.pcvr_handover.toggle_desktop_pin()
+			if _pcvr_pin_available(): main.pcvr_handover.toggle_desktop_pin()
+			else: main.workspace_follow.toggle()
 		ACTION_SBS:
 			# The grab-bar icon is a quick on/off switch. The menu control still
 			# cycles Stretch/Crop when the user wants to choose a mode.
@@ -298,6 +322,14 @@ func invoke(action: StringName) -> void:
 			main.settings_controller.toggle_microphone()
 		ACTION_AI_3D:
 			main.settings_controller.toggle_ai_3d_enabled()
+		ACTION_BACKGROUND:
+			if main.ui_controller.is_background_menu_open():
+				main.ui_controller.close_settings_popup()
+			else:
+				if not main.ui_visible:
+					main._toggle_ui()
+				if main.ui_visible:
+					main.ui_controller.open_background_menu()
 		_:
 			return
 	main._log("[SHORTCUT] Activated %s from primary screen" % String(action))
@@ -338,7 +370,9 @@ func refresh_visuals(screen: VRScreen) -> void:
 		if area and action == ACTION_PIN: area.collision_layer = 2 if action_show else 0
 		var active = _is_active(action)
 		var color: Color
-		if active:
+		if not _is_usable(action):
+			color = UNAVAILABLE_COLOR
+		elif active:
 			color = ACTIVE_HOVER_COLOR if action == hovered_action else ACTIVE_COLOR
 		else:
 			color = HOVER_COLOR if action == hovered_action else IDLE_COLOR
@@ -387,7 +421,8 @@ func log_hit(screen: VRScreen, action: StringName, world_hit: Vector3) -> void:
 func _is_active(action: StringName) -> bool:
 	match action:
 		ACTION_PIN:
-			return action_available(action) and main.pcvr_handover.desktop_pinned
+			if _pcvr_pin_available(): return main.pcvr_handover.desktop_pinned
+			return _follow_pin_available() and main.workspace_follow.pinned
 		ACTION_SBS:
 			return main.settings.host.sbs_mode > 0
 		ACTION_PAD:
@@ -400,12 +435,19 @@ func _is_active(action: StringName) -> bool:
 			return main.settings.microphone_enabled
 		ACTION_AI_3D:
 			return main.settings.host.ai_3d_speed != 0
+		ACTION_BACKGROUND:
+			return main.ui_visible and main.ui_controller.is_background_menu_open()
 	return false
+
+func _is_usable(action: StringName) -> bool:
+	if action != ACTION_MIC: return true
+	var controller = main.get("settings_controller")
+	return controller == null or not controller.has_method("microphone_available") or controller.microphone_available()
 
 func _mic_live() -> bool:
 	return main.meteor_microphone != null and main.meteor_microphone.is_live()
 
-## The backdrop's size as fractions of the screen width: the six icons plus
+## The backdrop's size as fractions of the screen width: the icons plus
 ## padding. It fits inside the strip, so the composition viewport holds it.
 static func backdrop_size_ratio() -> Vector2:
 	var half_width = absf(_action_x_ratio(ACTION_PIN)) + ICON_SIZE_RATIO * 0.5 + BACKDROP_PAD_RATIO * 2.0
@@ -445,4 +487,6 @@ static func _action_x_ratio(action: StringName) -> float:
 			return near + step
 		ACTION_MENU:
 			return near + step * 2.0
+		ACTION_BACKGROUND:
+			return near + step * 3.0
 	return 0.0

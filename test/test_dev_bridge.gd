@@ -51,7 +51,7 @@ func _initialize() -> void:
 	box.add_child(locked)
 	var options := OptionButton.new()
 	options.name = "Background"
-	for item in ["Black", "Ash", "Cinema"]:
+	for item in ["Black", "Ash", "Red Room"]:
 		options.add_item(item)
 	options.item_selected.connect(func(index): picked = index)
 	box.add_child(options)
@@ -96,10 +96,10 @@ func _initialize() -> void:
 	reply = await bridge.handle({"cmd": "press", "target": "Screens"})
 	assert(not reply["ok"] and reply["error"] == "disabled")
 
-	reply = await bridge.handle({"cmd": "select", "target": "Background", "option": "cinema"})
+	reply = await bridge.handle({"cmd": "select", "target": "Background", "option": "red room"})
 	assert(reply["ok"] and picked == 2 and options.selected == 2, str(reply))
 	reply = await bridge.handle({"cmd": "select", "target": "Background", "option": "Snow"})
-	assert(not reply["ok"] and reply["items"] == ["Black", "Ash", "Cinema"])
+	assert(not reply["ok"] and reply["items"] == ["Black", "Ash", "Red Room"])
 
 	reply = await bridge.handle({"cmd": "eval", "expr": "ui_viewport.size.x * 2"})
 	assert(reply["ok"] and reply["value"] == 800, str(reply))

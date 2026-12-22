@@ -659,7 +659,8 @@ func handle_pointer_interaction():
 		var locked: bool = s.controls_locked()
 		s.grab_bar.visible = not locked and (main.screen_shortcuts == null or s == main.screen_shortcuts.pointed_screen \
 			or s == main.screen_shortcuts.revealed_screen)
-		var controls_revealed: bool = not locked and main.screen_shortcuts != null \
+		# A room-held screen can only turn the room: no resizing corners.
+		var controls_revealed: bool = not s.move_locked() and main.screen_shortcuts != null \
 			and main.screen_shortcuts.controls_are_revealed(s)
 		for ch in s.corner_handles:
 			ch.visible = controls_revealed
@@ -1360,8 +1361,17 @@ func handle_grab():
 	var hand_delta = hand_pos - main.grab_start_hand_pos
 	var depth = hand_delta.dot(main.grab_forward) * main.grab_forward
 	var lateral = hand_delta - depth
-	main.grabbed_node.global_position = main.grab_start_node_pos + lateral * 6.0 + depth * 12.0
+	var moved: Vector3 = lateral * 6.0 + depth * 12.0
 	var cam_pos = main.xr_camera.global_position
+	var target: Vector3 = main.grab_start_node_pos + moved
+	if main.grabbed_node is VRScreen and main.grabbed_node.room_held and main.environment_manager:
+		_turn_room(target)
+		return
+	var reachable := ReachLimit.clamp_position(target, cam_pos)
+	if not reachable.is_equal_approx(target):
+		# Held at the limit: move the start so pulling back answers at once.
+		main.grab_start_node_pos = reachable - moved
+	main.grabbed_node.global_position = reachable
 	main.grabbed_node.rotation.y = atan2(cam_pos.x - main.grabbed_node.global_position.x, cam_pos.z - main.grabbed_node.global_position.z)
 
 	if main.grabbed_node is VRScreen:
@@ -1424,6 +1434,22 @@ func handle_grab():
 		main.grab_start_node_euler = Vector3.ZERO
 		main.grab_group_start_transforms.clear()
 		main.state_manager.save_state()
+
+# Dragging a screen a 3D room holds turns the whole room left or right around
+# the viewer, so it can be faced another way; nothing moves nearer or higher.
+func _turn_room(target: Vector3) -> void:
+	main.environment_manager.turn_to(main.grabbed_node, target)
+	main.comp.update_cylinder_params()
+	if _is_now_clicking():
+		return
+	if main.grabbed_bar:
+		_set_grab_bar_color(main.grabbed_bar, _bar_base_color(main.grabbed_node), 0.01)
+		main.grabbed_bar = null
+	main.grabbed_node = null
+	main.grab_start_hand_basis = Basis()
+	main.grab_start_node_basis = Basis()
+	main.grab_start_node_euler = Vector3.ZERO
+	main.grab_group_start_transforms.clear()
 
 ## A dragged tab: its label follows the pointer, and over empty space an
 ## outline shows where the screen will appear when it is dropped.
@@ -1657,8 +1683,12 @@ func handle_scroll():
 	# Only the Quest controller's stick scrolls. A gamepad's right stick is
 	# already forwarded to the host (or the page) as a gamepad; also scrolling
 	# with it changes weapons in shooters (#60).
-	var right_stick_y = main.right_hand.get_vector2("primary").y if main.right_hand else 0.0
-	var clicks := scroll_clicks(right_stick_y)
+	var right_stick: Vector2 = main.right_hand.get_vector2("primary") if main.right_hand else Vector2.ZERO
+	# In a 3D room, a mostly sideways push turns the room (EnvironmentManager)
+	# rather than scrolling.
+	var rooms = main.get("environment_manager")
+	var turning: bool = rooms != null and rooms.room != &"" and absf(right_stick.x) > absf(right_stick.y)
+	var clicks := 0 if turning else scroll_clicks(right_stick.y)
 	if clicks != 0:
 		if browser_active:
 			browser.scroll(clicks)

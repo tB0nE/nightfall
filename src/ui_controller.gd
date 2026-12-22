@@ -33,6 +33,7 @@ var _grid_curve_btn: Button
 var _layout_btn: Button
 var _lock_btn: Button
 var _settings_popup: SettingsOptionPopup
+var background_menu: BackgroundMenu
 var _ambient_gain_btn: Button
 var _layout_popup: PanelContainer
 var _pcvr_page: VBoxContainer
@@ -50,7 +51,7 @@ var _pcvr_telemetry := PCVRTelemetry.new()
 var _pcvr_video := PCVRVideoSettings.new()
 var _desktop_tab_before_pcvr := 0
 var _settings_scroll: ScrollContainer
-var _brand_label: Label
+var _brand_label: RichTextLabel
 # Hidden while Advanced Settings is open, so its page can use the whole menu
 # below the top row: the tab bar, the status line and the grab bar.
 var _settings_hidden_chrome: Array[Control] = []
@@ -71,6 +72,7 @@ var _preset_row: HBoxContainer
 var _current_tab: int = 0
 var _temporary_status_generation: int = 0
 var _temporary_status_active: bool = false
+var _status_before_temporary := ""
 var _tooltip_panel: PanelContainer
 var _tooltip_label: Label
 var _tooltip_candidate: Button
@@ -452,7 +454,8 @@ func _cull_settings_page():
 func _cull_outside(node: Node, view: Rect2) -> void:
 	for child in node.get_children():
 		if child is Button or child is Label:
-			child.modulate.a = 1.0 if view.intersects(child.get_global_rect()) else 0.0
+			var shown := 0.3 if child is Button and child.disabled else 1.0
+			child.modulate.a = shown if view.intersects(child.get_global_rect()) else 0.0
 		elif child is Control:
 			_cull_outside(child, view)
 
@@ -643,6 +646,16 @@ func _collect_option_buttons(node: Node, result: Array) -> void:
 		result.append(node)
 	for child in node.get_children():
 		_collect_option_buttons(child, result)
+
+## Greys out the Microphone setting while the PC offers none, unless it's on
+## (so it can still be turned off).
+func update_microphone_available() -> void:
+	var button: Button = main._ui_microphone_btn
+	if button == null: return
+	var off: bool = not main.settings_controller.microphone_available() and not main.settings.microphone_enabled
+	if button.disabled != off:
+		button.disabled = off
+		_cull_settings_page.call_deferred()
 
 func update_ambient_btn_state():
 	if _ambient_gain_btn:
@@ -857,7 +870,8 @@ func refresh_pcvr_menu() -> void:
 		if _pcvr_resolution_btn:
 			var recommended := PCVRVideoSettings.reference_eye_dimensions(backend, main.get("stream_backend"))
 			var max_frame: Vector2i = xr_control.encoder_max_frame() if xr_control.has_method("encoder_max_frame") else Vector2i.ZERO
-			var size := _pcvr_video.effective_eye_dimensions(512, recommended, max_frame)
+			var codec := VideoEncodingOptions.wire_name(_resolved_pcvr_codec(_pcvr_video)) if xr_control.has_method("preferred_codec") else ""
+			var size := _pcvr_video.session_eye_dimensions(512, recommended, max_frame, codec, PCVRVideoSettings.STREAM_FPS)
 			var label := "%d%%" % _pcvr_video.resolution_percent if _pcvr_video.resolution_percent > 0 else "Custom"
 			var running := Vector2i(int(status.get("projection_eye_size", 0)), int(status.get("projection_eye_height", status.get("projection_eye_size", 0))))
 			if active and running.x > 0 and running.y > 0 and size != running:
@@ -1167,7 +1181,7 @@ func switch_tab(tab: int):
 		if is_instance_valid(node):
 			node.visible = tab not in [SETTINGS_TAB, PCVR_PAGE]
 	if _brand_label:
-		_brand_label.text = "PCVR Settings" if tab == PCVR_PAGE else ("Advanced Settings" if tab == SETTINGS_TAB else "Nightfall")
+		BrandTitle.set_text(_brand_label, "PCVR Settings" if tab == PCVR_PAGE else ("Advanced Settings" if tab == SETTINGS_TAB else "Nightfall"))
 	if _bottom_margin:
 		_bottom_margin.custom_minimum_size.y = SETTINGS_BOTTOM_MARGIN_PX if tab == SETTINGS_TAB else MENU_BOTTOM_MARGIN_PX
 	_tab_btn_display.add_theme_color_override("font_color", Color(1, 1, 1, 1.0) if tab == 0 else Color(1, 1, 1, 0.5))
@@ -1221,13 +1235,11 @@ func build_ui():
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(panel)
 
-	var brand = Label.new()
+	var brand = BrandTitle.make("Nightfall", 30)
 	_brand_label = brand
 	brand.name = "Brand"
-	brand.text = "Nightfall"
-	brand.add_theme_font_size_override("font_size", 30)
-	brand.add_theme_color_override("font_color", Color(1, 1, 1, 1))
-	brand.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	brand.fit_content = false
+	brand.clip_contents = false
 	brand.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	brand.anchor_left = 0.0
 	brand.anchor_right = 1.0
@@ -1257,6 +1269,8 @@ func build_ui():
 	_settings_popup = SettingsOptionPopup.new()
 	_settings_popup.name = "SettingsOptionPopup"
 	overlay.add_child(_settings_popup)
+	background_menu = BackgroundMenu.new(main, main.room_catalogue)
+	overlay.add_child(background_menu)
 
 	# Reserve the toolbar's place in the VBox, but host the real toolbar as a
 	# later sibling of the VBox. Advanced Settings cannot use normal clipping
@@ -1984,6 +1998,8 @@ func _build_menu_tab(
 		for option in row_schema["options"]:
 			var field: StringName = option["field"]
 			var value: String = value_overrides.get(field, option["value"])
+			if field == &"_ui_button_guide_btn": value = "On" if main.settings.button_guide_enabled else "Off"
+			if field == &"_ui_controller_models_btn": value = "On" if main.settings.controller_models_enabled else "Off"
 			if field == &"_ui_grip_scroll_btn": value = "On" if main.settings.grip_scroll_enabled else "Off"
 			if field == &"_ui_extended_bitrate_btn": value = "On" if main.settings.extended_bitrate_limits else "Off"
 			var button := make_option_btn(option["label"], value)
@@ -2181,6 +2197,16 @@ func _menu_action_target(target: StringName) -> Object:
 
 func close_settings_popup() -> void:
 	if _settings_popup: _settings_popup.close()
+	if background_menu: background_menu.close()
+
+## The Background menu (Basic, Environments, Custom), from the Display tab
+## and the grab bar.
+func open_background_menu() -> void:
+	if _settings_popup: _settings_popup.close()
+	if background_menu: background_menu.open()
+
+func is_background_menu_open() -> bool:
+	return background_menu != null and background_menu.is_open()
 
 func open_virtual_screen_popup(target: VRScreen = null) -> void:
 	if target != null:
@@ -2264,6 +2290,7 @@ func _ordinary_choice(setting: StringName) -> Dictionary:
 		&"gamma": spec = ["Gamma", main.settings, "gamma_pct", controller.PICTURE_GAMMA_VALUES, [], controller.set_gamma]
 		&"sharpen": spec = ["Sharpen", main.settings, "sharpen_mode", controller.get_sharpen_choices(), [], controller.set_sharpen_mode]
 		&"volume": spec = ["Volume", main.settings, "audio_boost_db", SettingsPersistence.AUDIO_BOOST_VALUES, [], controller.set_audio_boost]
+		&"surround": spec = ["Surround", main.settings, "surround_channels", SettingsPersistence.SURROUND_CHANNELS, SettingsPersistence.SURROUND_LABELS, controller.set_surround]
 		&"audio_output": spec = ["Audio Output", main.settings, "android_audio_output", [0, 1], ["Native", "AudioTrack"], controller.set_audio_output]
 		&"idle": spec = ["Idle Disconnect", main.settings, "idle_timeout_min", controller.idle_values, controller.idle_labels, controller.set_idle_timeout]
 		&"pt_fade": spec = ["PT Fade", main.settings, "passthrough_fade_pct", PassthroughFade.FADE_VALUES, [], controller.set_passthrough_fade]
@@ -2642,7 +2669,8 @@ func set_status(text: String):
 func show_temporary_status(text: String, duration: float = 1.0) -> void:
 	if not main._ui_status_label:
 		return
-	var previous_text: String = str(main._ui_status_label.text)
+	if not _temporary_status_active: # Repeated presses must not "restore" the message itself.
+		_status_before_temporary = str(main._ui_status_label.text)
 	_temporary_status_generation += 1
 	var generation := _temporary_status_generation
 	_temporary_status_active = true
@@ -2652,7 +2680,7 @@ func show_temporary_status(text: String, duration: float = 1.0) -> void:
 	# Preserve any connection/error update that arrived during the confirmation.
 	if generation == _temporary_status_generation \
 			and main._ui_status_label and main._ui_status_label.text == displayed_text:
-		main._ui_status_label.text = previous_text
+		main._ui_status_label.text = _status_before_temporary
 	if generation == _temporary_status_generation:
 		_temporary_status_active = false
 

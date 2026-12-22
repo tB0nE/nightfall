@@ -38,6 +38,8 @@ var _last_size := Vector2i.ZERO
 var _last_mode := -1
 var _last_eligible := false
 var _stats_upload_delay := -1
+## Whether Godot's viewport texture holds its rows top first.
+const OVERLAY_SOURCE_TOP_DOWN := true
 var _stale_recovery_until_msec := 0
 var _force_redraw := false
 
@@ -379,6 +381,9 @@ func _disable_legacy_video() -> void:
 			if viewport:
 				viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	main.stream_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	var comp = main.get("comp")
+	if comp:
+		comp.sync_welcome_backgrounds()
 
 func process_frame(new_frame: bool) -> void:
 	refresh()
@@ -503,6 +508,16 @@ func _process_stats_upload() -> void:
 		return
 	_stats_upload_delay = -1
 	if not main.comp or not main.comp.stats_viewport:
+		return
+	if renderer.has_method("set_overlay_source"):
+		# Sample the viewport's texture in place: reading it back stalled the
+		# main thread ~14 ms each second the stats changed (frame drops).
+		# The viewport's own texture: get_texture() is a proxy whose handle
+		# can be 0.
+		renderer.set_overlay_source(RenderingServer.texture_get_native_handle(
+			RenderingServer.viewport_get_texture(main.comp.stats_viewport.get_viewport_rid())),
+			OVERLAY_SOURCE_TOP_DOWN)
+		_force_redraw = true
 		return
 	var image: Image = main.comp.stats_viewport.get_texture().get_image()
 	if image == null or image.is_empty():

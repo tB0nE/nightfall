@@ -25,6 +25,9 @@ var session_eye_height := 0
 var bitrate_message := ""
 var foveation_message := ""
 var encoder_capabilities: Dictionary = {}
+## Meteor takes hand joints for PC VR (docs/plans/active/pcvr-hand-tracking.md).
+## Older Meteors refuse unknown fields, so the offer only mentions them after this.
+var host_hand_joints := false
 var _last_foveation_status := ""
 var _pending_foveation := -1
 var _pending_bitrate := -1
@@ -229,6 +232,12 @@ func encoder_max_frame() -> Vector2i:
 	if not (value[0] is int or value[0] is float) or not (value[1] is int or value[1] is float): return Vector2i.ZERO
 	return Vector2i(int(value[0]), int(value[1]))
 
+func configure_video_request(bitrate_mbps: int, codec: String, foveated: bool) -> Dictionary:
+	var request := {"type": "configure_video", "bitrate_mbps": bitrate_mbps, "codec": codec, "foveated_encoding": foveated}
+	if host_hand_joints:
+		request["hand_joints"] = true # The headset answers NFXK (pcvr_meteor_tracking_endpoint.cpp).
+	return request
+
 func foveation_available() -> bool:
 	return encoder_capabilities.is_empty() or bool(encoder_capabilities.get("foveated_encoding", false))
 
@@ -387,6 +396,7 @@ func _request(request: Dictionary, token: int) -> Dictionary:
 	var json := JSON.new()
 	if decoded.is_empty() or json.parse(decoded.get_string_from_utf8()) != OK or not json.data is Dictionary: return {}
 	apply_encoder_capabilities(json.data)
+	host_hand_joints = bool(json.data.get("hand_joints", false))
 	return json.data
 
 func connect_offer(watch_only: bool = false) -> void:
@@ -534,7 +544,8 @@ func _offer_authenticated(config: ConfigFile, token: int) -> void:
 	if video_settings.resolution_percent > 0 and (recommended.x <= 0 or recommended.y <= 0):
 		_fail("Headset OpenXR resolution is not ready")
 		return
-	var dimensions := video_settings.effective_eye_dimensions(eye_size, recommended, encoder_max_frame())
+	var selected_codec := preferred_codec(quest3) if video_settings.codec_choice == -1 else VideoEncodingOptions.wire_name(video_settings.effective_codec_choice())
+	var dimensions := video_settings.session_eye_dimensions(eye_size, recommended, encoder_max_frame(), selected_codec, hz)
 	eye_size = dimensions.x
 	var eye_height := dimensions.y
 	_long_run = bool(config.get_value("host", "long_run", false))
@@ -543,16 +554,16 @@ func _offer_authenticated(config: ConfigFile, token: int) -> void:
 	if hz not in [20, 60, 72] or not PCVRVideoSettings.valid_eye_size(eye_size) or not PCVRVideoSettings.valid_eye_size(eye_height) or (_long_run and hz not in [60, 72]):
 		_fail("Unsupported developer XR rate or eye size")
 		return
-	var selected_codec := preferred_codec(quest3) if video_settings.codec_choice == -1 else VideoEncodingOptions.wire_name(video_settings.effective_codec_choice())
 	var supported_codecs: Variant = encoder_capabilities.get("codecs", ["h264", "h265"])
 	if selected_codec not in ["h264", "h265"] or (supported_codecs is Array and not supported_codecs.is_empty() and selected_codec not in supported_codecs):
 		_fail("Selected XR codec is unavailable on this host")
 		return
-	var configured := await _request({"type": "configure_video", "bitrate_mbps": video_settings.bitrate_mbps, "codec": selected_codec, "foveated_encoding":effective_foveation(video_settings.foveated_encoding)}, token)
+	var configured := await _request(configure_video_request(video_settings.bitrate_mbps, selected_codec, effective_foveation(video_settings.foveated_encoding)), token)
 	if token != _generation: return
 	if configured.get("state", "") != "idle" or configured.get("reason") != null:
 		_fail("Host rejected PCVR video configuration; update Meteor")
 		return
+	owner._log("[PCVR] " + PCVRVideoSettings.decoder_report(selected_codec, Vector2i(eye_size, eye_height), hz))
 	owner._log("[PCVR] Offer %dx%d per eye, %d%%, centre-priority encoding=%s" % [eye_size, eye_height, video_settings.resolution_percent, effective_foveation(video_settings.foveated_encoding)])
 	var offer := await _request({"type": "offer_long" if _long_run else "offer", "width": eye_size, "height": eye_height, "hz": hz}, token)
 	if token != _generation: return

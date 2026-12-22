@@ -392,6 +392,24 @@ void NightfallComputerManager::_on_pair_request_completed(int code, PackedByteAr
             if (!pair_mac.is_empty()) {
                 host_data["mac"] = pair_mac;
             }
+            // Pairing again over USB Link keeps the network address this
+            // server was saved with: the cable address alone stops working
+            // when the cable or USB Link is off.
+            if (_is_link_local(pair_ip) && !server_unique_id.is_empty()) {
+                Array saved = config_manager->get_hosts();
+                for (int i = 0; i < saved.size(); i++) {
+                    Dictionary h = saved[i];
+                    String local = h.get("localaddress", "");
+                    if (String(h.get("server_unique_id", "")) == server_unique_id && !local.is_empty() && !_is_link_local(local)) {
+                        host_data["localaddress"] = local;
+                        host_data["hostname"] = h.get("hostname", local);
+                        if (!host_data.has("mac") && !String(h.get("mac", "")).is_empty()) {
+                            host_data["mac"] = h["mac"];
+                        }
+                        break;
+                    }
+                }
+            }
             config_manager->remove_superseded_hosts(pair_ip, pair_https_port, server_unique_id);
             config_manager->add_host(host_data);
 

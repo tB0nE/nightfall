@@ -42,6 +42,7 @@ as outstanding.
 - [Controls, browser input and clipboard sharing](guides/controls.md)
 
 - [Screen crop, colour key and placement](guides/screen-display-options.md)
+- [Making environments (rooms)](guides/environment-rooms.md)
 - [Meteor managed-host releases](guides/meteor-host-releases.md)
 
 - [Automatic Linux XR launch (development preview)](guides/automatic-xr-launch.md)

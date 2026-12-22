@@ -515,6 +515,7 @@ bool NightfallXrProjectionTest::initialize_render_resources() {
 			if (XR_FAILED(create_space(session, &space_info, &tracking_space))) { fail("Cannot create floor-relative Meteor STAGE tracking space; check headset boundary/floor setup"); return false; }
 			PCVR_LOG("Meteor tracking origin=STAGE floor-relative; head/controllers/projection share origin");
 			initialize_meteor_controllers();
+			initialize_meteor_hands();
 		}
 	}
 	PCVR_LOG("projection initialized session=%p, %dx%d per eye; meteor=%d", (void *)session, eye_size, eye_height,meteor_mode);
@@ -660,6 +661,60 @@ void NightfallXrProjectionTest::initialize_meteor_controllers() {
 	PCVR_LOG("Meteor controllers: existing Godot grip/aim/trigger/grip actions; no extra xrSyncActions");
 }
 
+// Hands for PC VR: their own trackers, so Nightfall's hand pointer is untouched.
+void NightfallXrProjectionTest::initialize_meteor_hands() {
+	Ref<OpenXRAPIExtension> api=get_openxr_api();
+	auto create=reinterpret_cast<PFN_xrCreateHandTrackerEXT>(api->get_instance_proc_addr("xrCreateHandTrackerEXT"));
+	destroy_hand_tracker=reinterpret_cast<PFN_xrDestroyHandTrackerEXT>(api->get_instance_proc_addr("xrDestroyHandTrackerEXT"));
+	locate_hand_joints=reinterpret_cast<PFN_xrLocateHandJointsEXT>(api->get_instance_proc_addr("xrLocateHandJointsEXT"));
+	if(!create || !destroy_hand_tracker || !locate_hand_joints) {
+		destroy_hand_tracker=nullptr; locate_hand_joints=nullptr;
+		PCVR_LOG("Meteor hands unavailable: XR_EXT_hand_tracking not enabled"); return;
+	}
+	for(int hand=0;hand<2;++hand) {
+		XrHandTrackerCreateInfoEXT info{XR_TYPE_HAND_TRACKER_CREATE_INFO_EXT};
+		info.hand=hand ? XR_HAND_RIGHT_EXT : XR_HAND_LEFT_EXT; info.handJointSet=XR_HAND_JOINT_SET_DEFAULT_EXT;
+		XrResult result=create(session,&info,&hand_trackers[hand]);
+		if(XR_FAILED(result)) {
+			PCVR_LOG("Meteor hands unavailable: hand tracker creation failed (%d)",int(result));
+			for(auto &tracker:hand_trackers) { if(tracker) destroy_hand_tracker(tracker); tracker=XR_NULL_HANDLE; }
+			return;
+		}
+	}
+	PCVR_LOG("Meteor hands: joints and hand aim; an untracked controller's hand plays its part");
+}
+
+bool NightfallXrProjectionTest::locate_meteor_hand(unsigned hand, XrTime time, LocatedHand &out) {
+	out=LocatedHand();
+	if(hand>1 || !hand_trackers[hand] || !locate_hand_joints) return false;
+	XrHandJointLocationEXT joints[XR_HAND_JOINT_COUNT_EXT]{};
+	XrHandTrackingAimStateFB aim{XR_TYPE_HAND_TRACKING_AIM_STATE_FB}; // Ignored where Meta's hand aim isn't enabled.
+	XrHandJointLocationsEXT locations{XR_TYPE_HAND_JOINT_LOCATIONS_EXT};
+	locations.next=&aim; locations.jointCount=XR_HAND_JOINT_COUNT_EXT; locations.jointLocations=joints;
+	XrHandJointsLocateInfoEXT info{XR_TYPE_HAND_JOINTS_LOCATE_INFO_EXT}; info.baseSpace=tracking_space; info.time=time;
+	if(XR_FAILED(locate_hand_joints(hand_trackers[hand],&info,&locations)) || !locations.isActive) return false;
+	const XrSpaceLocationFlags needed=XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
+	bool all=true;
+	for(size_t j=0;j<METEOR_HAND_JOINTS;++j) {
+		const auto &pose=joints[j].pose;
+		const auto q=meteor_hand::normalized({pose.orientation.x,pose.orientation.y,pose.orientation.z,pose.orientation.w});
+		const float values[7]={pose.position.x,pose.position.y,pose.position.z,q.x,q.y,q.z,q.w};
+		std::copy(values,values+7,out.joints.joints.begin()+j*7);
+		all=all && (joints[j].locationFlags & needed)==needed;
+	}
+	out.palm=(joints[XR_HAND_JOINT_PALM_EXT].locationFlags & needed)==needed;
+	std::copy_n(out.joints.joints.begin()+METEOR_HAND_PALM*7,7,out.palm_pose);
+	// Fingers go to the PC only as a complete hand; the palm alone still aims.
+	if(all) out.joints.flags=1; else out.joints=MeteorHandState();
+	if(aim.status & XR_HAND_TRACKING_AIM_VALID_BIT_FB) {
+		const auto &p=aim.aimPose;
+		const float values[7]={p.position.x,p.position.y,p.position.z,p.orientation.x,p.orientation.y,p.orientation.z,p.orientation.w};
+		std::copy(values,values+7,out.aim); out.aim_valid=true;
+		out.pinch_index=aim.pinchStrengthIndex; out.pinch_middle=aim.pinchStrengthMiddle;
+	}
+	return out.palm;
+}
+
 void NightfallXrProjectionTest::publish_meteor_tracking() {
 	if(tracking && controller_haptic && controller_apply_haptic && controller_stop_haptic) for(unsigned hand=0;hand<2;++hand) {
 		MeteorHaptic pulse;
@@ -737,6 +792,17 @@ void NightfallXrProjectionTest::publish_meteor_tracking() {
 			}
 		}
 	}
+	sample.hands.epoch=sample.epoch; sample.hands.client_ns=sample.client_ns;
+	for(unsigned hand=0;hand<2;++hand) {
+		LocatedHand located;
+		if(!locate_meteor_hand(hand,xr_now,located)) continue;
+		sample.hands.hands[hand]=located.joints;
+		// A hand without a tracked controller plays the controller's part.
+		auto &out=sample.controllers.hands[hand];
+		if(!(out.flags&1))
+			meteor_hand::emulate_controller(out,hand,located.palm_pose,located.aim_valid ? located.aim : nullptr,
+				located.pinch_index,located.pinch_middle,meteor_presentation.input_enabled());
+	}
 	{
 		std::lock_guard<std::mutex> lock(watch_mutex);
 		watch_tracking_valid=(sample.controllers.hands[0].flags&1) && (sample.controllers.hands[1].flags&2) && (sample.controllers.hands[1].flags&4);
@@ -754,6 +820,7 @@ void NightfallXrProjectionTest::publish_meteor_tracking() {
 		// Local watch/pointer tracking was captured above. Only suppress the
 		// game-facing controller sample, including tracked aim/grip validity.
 		for (auto &hand:sample.controllers.hands) { hand.flags=0; hand.trigger=hand.squeeze=0; hand.buttons=0; hand.stick={0,0}; }
+		for (auto &hand:sample.hands.hands) hand=MeteorHandState();
 		if (!workspace_focus.load() && !held) workspace_wait_release.store(false);
 	}
 	tracking->publish(sample);
@@ -960,6 +1027,11 @@ void NightfallXrProjectionTest::release_render_resources() {
 		if (program) glDeleteProgram(program);
 	}
 	framebuffer = vao = program = 0; creation_context = EGL_NO_CONTEXT;
+	for(auto &tracker:hand_trackers) {
+		if(tracker && destroy_hand_tracker && api.is_valid() && api->get_session()==session_id.load()) destroy_hand_tracker(tracker);
+		tracker=XR_NULL_HANDLE;
+	}
+	destroy_hand_tracker=nullptr; locate_hand_joints=nullptr;
 	for(auto &hand:controller_spaces) for(auto &controller_space:hand) {
 		if(controller_space && api.is_valid() && api->get_session()==session_id.load() && destroy_space) destroy_space(controller_space);
 		controller_space=XR_NULL_HANDLE;

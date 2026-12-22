@@ -7,7 +7,7 @@ class Backend extends RefCounted:
 	var display_paced := false
 	var capacity := 2
 	var clock := 0
-	func configure_display_pacing(enabled: bool, queue_capacity: int = 2, xr_clock: bool = false) -> bool:
+	func configure_display_pacing(enabled: bool, queue_capacity: int = 2, xr_clock: bool = false, _two_phase: bool = false) -> bool:
 		clock = int(xr_clock)
 		capacity = queue_capacity
 		display_paced = enabled

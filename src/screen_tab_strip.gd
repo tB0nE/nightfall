@@ -183,6 +183,7 @@ func invoke(action: StringName) -> void:
 		popup = ""
 	elif command == "tab:virtual":
 		_virtual_kind = "tab"
+		main.screen_sources.set("next_virtual_refresh", 0)
 		popup = "virtual_resolution"
 	elif command == "tab:start_stream":
 		main.screen_sources.start_stream_tab(_screen)
@@ -200,6 +201,17 @@ func invoke(action: StringName) -> void:
 		_apply_virtual_size(_oriented(_host_size()) if _virtual_vertical else Vector2i.ZERO)
 	elif command == "virtual:vertical":
 		_virtual_vertical = not _virtual_vertical
+	elif command == "virtual:refresh":
+		popup = "virtual_refresh"
+	elif command.begins_with("virtual:hz:"):
+		var hz := int(command.trim_prefix("virtual:hz:"))
+		if _virtual_kind == "edit":
+			main.screen_sources.set_monitor_tab_refresh(_screen, hz)
+			popup = ""
+		else:
+			# Picked before the size; the size then makes the monitor.
+			main.screen_sources.set("next_virtual_refresh", hz)
+			popup = "virtual_resolution"
 	elif command.begins_with("virtual:ratio:"):
 		var index := int(command.trim_prefix("virtual:ratio:"))
 		if index >= 0 and index < VIRTUAL_RATIOS.size():
@@ -244,6 +256,7 @@ func invoke(action: StringName) -> void:
 		popup = ""
 	elif command == "screen:virtual":
 		_virtual_kind = "screen"
+		main.screen_sources.set("next_virtual_refresh", 0)
 		popup = "virtual_resolution"
 	elif command == "screen:physical":
 		_physical_kind = "screen"
@@ -303,6 +316,21 @@ func _virtual_size_enabled(size: Vector2i) -> bool:
 	if not supported and size != Vector2i.ZERO: return false
 	if _virtual_kind == "edit" or not main.screen_sources.has_method("monitor_size_available"): return true
 	return main.screen_sources.monitor_size_available(true, size)
+
+## Whether the virtual monitor popup offers a refresh rate: Windows hosts, and for Modify
+## Screen only on a virtual monitor.
+func _virtual_refresh_offered() -> bool:
+	if not main.screen_sources.has_method("virtual_refresh_supported") or not main.screen_sources.virtual_refresh_supported(): return false
+	return _virtual_kind != "edit" or main.screen_sources.can_edit_monitor_tab_refresh(_screen)
+
+## The refresh the popup's monitor asks for: the screen's own (Modify Screen) or the next one's.
+func _virtual_refresh() -> int:
+	if _virtual_kind == "edit": return main.screen_sources.monitor_tab_refresh(_screen)
+	var hz = main.screen_sources.get("next_virtual_refresh")
+	return int(hz) if hz != null else 0
+
+func _refresh_label(hz: int) -> String:
+	return "Refresh: %s" % ("Default" if hz <= 0 else "%d Hz" % hz)
 
 func _resolution_choices() -> Array:
 	return browser.RESOLUTIONS if browser.active else main.resolutions
@@ -493,6 +521,14 @@ func _rebuild() -> void:
 		var below := 0.022 + VIRTUAL_RATIOS.size() * 0.036
 		_add(&"virtual:vertical", "Vertical Orientation: %s" % ("On" if _virtual_vertical else "Off"), Rect2(0.19, below, 0.29, 0.033), _virtual_vertical, supported)
 		_add(&"virtual:custom", "Custom resolution", Rect2(0.19, below + 0.036, 0.29, 0.033), false, supported)
+		if _virtual_refresh_offered():
+			_add(&"virtual:refresh", "%s  ›" % _refresh_label(_virtual_refresh()), Rect2(0.19, below + 0.072, 0.29, 0.033))
+	elif popup == "virtual_refresh":
+		var current := _virtual_refresh()
+		_add(&"virtual:hz:0", "Default refresh", Rect2(0.19, -0.014, 0.29, 0.033), current == 0)
+		var rates: Array = main.screen_sources.VIRTUAL_REFRESH_RATES
+		for i in rates.size():
+			_add(StringName("virtual:hz:%d" % rates[i]), "%d Hz" % rates[i], Rect2(0.19, 0.022 + i * 0.036, 0.29, 0.033), current == rates[i])
 	elif popup == "virtual_ratio":
 		var sizes: Array = VIRTUAL_RATIOS[_virtual_ratio][1]
 		for i in sizes.size():
@@ -568,7 +604,7 @@ func update(screen: VRScreen, surface_size: Vector2, margin: float, revealed: bo
 		browser.get("render_size"), _screen.content_tabs.selected().resolution if _screen.content_tabs.selected() != null else Vector2i.ZERO,
 		main.get("stream_manager").get("capacity_revision") if main.get("stream_manager") != null else 0,
 		main.screen_sources.get("dragged_tab_id"), main.screen_sources.get("dragged_tab_source"),
-		main.screens.size(), main.primary_screen, popup, _host_size(), _virtual_vertical, _virtual_kind, _virtual_ratio, _physical_kind, _physical_choices(), _virtual_size, _virtual_field, _virtual_digits,
+		main.screens.size(), main.primary_screen, popup, _host_size(), main.screen_sources.get("next_virtual_refresh"), main.screen_sources.get("virtual_refreshes"), _virtual_vertical, _virtual_kind, _virtual_ratio, _physical_kind, _physical_choices(), _virtual_size, _virtual_field, _virtual_digits,
 		main.screen_sources.can_open_browser(), main.screen_sources.can_add_browser_screen(),
 		main.screen_sources.can_offer_stream_screen(), main.screen_sources.can_add_stream_screen(),
 		main.screen_sources.can_add_monitor_screen(false) if main.screen_sources.has_method("can_add_monitor_screen") else false,

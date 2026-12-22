@@ -860,11 +860,12 @@ public final class BrowserPrototype {
         web.loadUrl(url);
     }
 
-    // Sets the page WebView's user agent for `url` (YouTube's TV interface
-    // needs a TV one); true when it changed, so the page must load again.
+    // Sets the page WebView's user agent for `url` (desktop for YouTube, TV
+    // for its TV interface); true when it changed, so the page must load again.
     private boolean applyUserAgent(String url) {
-        String wanted = BrowserNavigation.userAgent(url);
-        String target = wanted != null ? wanted : WebSettings.getDefaultUserAgent(web.getContext());
+        String fallback = WebSettings.getDefaultUserAgent(web.getContext());
+        String wanted = BrowserNavigation.userAgent(url, fallback);
+        String target = wanted != null ? wanted : fallback;
         if (target.equals(web.getSettings().getUserAgentString())) return false;
         web.getSettings().setUserAgentString(wanted);
         return true;
