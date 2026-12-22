@@ -47,6 +47,7 @@ class Manager extends RefCounted:
 func _init() -> void:
 	var manager := Manager.new()
 	manager.main.settings.host.ai_3d_speed = 0
+	manager.main.settings.frame_pacing = AppSettings.PACING_OFF  # Low Latency is the default
 	var policy := Harness.new()
 	policy.update(manager)
 	assert(not policy.active and manager.main.stream_backend.starts == 0)

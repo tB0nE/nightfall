@@ -1,14 +1,20 @@
 #!/usr/bin/env python3
-"""Collect a bounded client cadence run through an existing Windows ADB forward."""
+"""Collect a bounded client cadence run through an existing ADB forward.
+
+From WSL on a Windows host (the default), or with --transport direct from a
+Linux host, where the forwarded port is reachable on 127.0.0.1.
+"""
 import argparse
 import json
 from pathlib import Path
 import subprocess
+import sys
 import time
 
 from analyze_frame_pacing import analyze, native_timing
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tools'))
 
 
 def windows(path):
@@ -34,10 +40,21 @@ def main():
     parser.add_argument('--display-queue-capacity', type=int, choices=[1, 2], default=2)
     parser.add_argument('--warmup',type=int,default=0)
     parser.add_argument('--expected-pacing-mode',choices=['immediate','render'])
+    parser.add_argument('--transport', choices=['windows', 'direct'], default='windows',
+                        help='windows: through PowerShell from WSL; direct: 127.0.0.1 (Linux host)')
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
 
     def bridge(request):
+        if args.transport == 'direct':
+            import nf
+            try:
+                reply = nf.request(request, args.port, timeout=50)
+            except OSError as error:
+                raise RuntimeError(f'No bridge reply: {error}')
+            if not reply.get('ok'):
+                raise RuntimeError(str(reply))
+            return reply
         path = args.out / 'request.json'
         path.write_text(json.dumps(request))
         result = subprocess.run(['powershell.exe', '-NoProfile', '-File', windows(ROOT/'test/windows_nf_bridge.ps1'),

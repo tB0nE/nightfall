@@ -129,6 +129,23 @@ func _test_app_persistence_round_trip() -> void:
 	var loaded_old := AppSettings.new()
 	SettingsPersistence.read_app(old, loaded_old, true, [0, 6, 7])
 	assert(loaded_old.frame_pacing == AppSettings.PACING_BALANCED)
+	# Off before 0.9.3 was the old default, and nothing saved is a new
+	# install: both get Low Latency. Off chosen in 0.9.3 stays Off.
+	var old_off := ConfigFile.new()
+	old_off.set_value("stream", "balanced_pacing", false)
+	var loaded_old_off := AppSettings.new()
+	SettingsPersistence.read_app(old_off, loaded_old_off, true, [0, 6, 7])
+	assert(loaded_old_off.frame_pacing == AppSettings.PACING_LOW_LATENCY)
+	var fresh := AppSettings.new()
+	SettingsPersistence.read_app(ConfigFile.new(), fresh, true, [0, 6, 7])
+	assert(fresh.frame_pacing == AppSettings.PACING_LOW_LATENCY)
+	assert(AppSettings.new().frame_pacing == AppSettings.PACING_LOW_LATENCY)
+	source.frame_pacing = AppSettings.PACING_OFF
+	var config_off := ConfigFile.new()
+	SettingsPersistence.write_app(config_off, source)
+	var loaded_off := AppSettings.new()
+	SettingsPersistence.read_app(config_off, loaded_off, true, [0, 6, 7])
+	assert(loaded_off.frame_pacing == AppSettings.PACING_OFF)
 	assert(loaded.android_audio_output == 1)
 	assert(loaded.browser_resolution == 1)
 	assert(not loaded.bezel_enabled)

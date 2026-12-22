@@ -83,7 +83,7 @@ static func get_tabs() -> Array:
 					_option(&"_ui_res_btn", "Default Res", "100%", "Choose the resolution requested from the host.", TARGET_SETTINGS, &"cycle_resolution"),
 					_option(&"_ui_fps_btn", "FPS", "72", "Choose the stream frame rate and matching headset refresh rate.", TARGET_SETTINGS, &"cycle_fps"),
 					_option(&"_ui_bitrate_btn", "Bitrate", "Auto", "Control stream bandwidth and image quality.", TARGET_SETTINGS, &"cycle_bitrate"),
-					_option(&"_ui_pacing_btn", "Frame Pacing", "Off", "Smooths out judder. Low Latency adds little delay; Balanced adds more.", TARGET_SETTINGS, &"cycle_frame_pacing", OS.get_name() == "Android"),
+					_option(&"_ui_pacing_btn", "Frame Pacing", "Low Latency", "Smooths out judder. Low Latency adds little delay; Balanced adds more.", TARGET_SETTINGS, &"cycle_frame_pacing", OS.get_name() == "Android"),
 				],
 			},
 			{

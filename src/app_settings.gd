@@ -56,7 +56,9 @@ const PACING_OFF := 0
 const PACING_LOW_LATENCY := 1
 const PACING_BALANCED := 2
 const PACING_LABELS := ["Off", "Low Latency", "Balanced"]
-var frame_pacing := PACING_OFF:
+# Low Latency by default: it held nearly every frame of a steady 120 fps
+# stream where Off showed up to one in five twice (0.9.3 plan, 2026-12-22).
+var frame_pacing := PACING_LOW_LATENCY:
 	set(value):
 		frame_pacing = clampi(value, PACING_OFF, PACING_BALANCED)
 ## Before 0.9.3 pacing was on or off; on meant Balanced. Kept for scripts.

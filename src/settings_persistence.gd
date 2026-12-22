@@ -72,9 +72,10 @@ static func read_app(
 		settings: AppSettings,
 		passthrough_supported: bool,
 		sharpen_choices: Array) -> Dictionary:
-	# Saved before 0.9.3 as balanced_pacing, on or off.
+	# Saved before 0.9.3 as balanced_pacing: on stays Balanced; off was the
+	# old default, so it moves to the new default, Low Latency.
 	settings.frame_pacing = int(config.get_value("stream", "frame_pacing",
-		AppSettings.PACING_BALANCED if config.get_value("stream", "balanced_pacing", false) else AppSettings.PACING_OFF))
+		AppSettings.PACING_BALANCED if config.get_value("stream", "balanced_pacing", false) else AppSettings.PACING_LOW_LATENCY))
 	settings.screen_crop_mode = clampi(int(config.get_value("screen", "crop_mode", AppSettings.DEFAULT_SCREEN_CROP_MODE)), 0, ScreenImageOptions.CROP_LABELS.size() - 1)
 	settings.screen_host_background = bool(config.get_value("screen", "host_background", false))
 	settings.screen_key_mode = clampi(int(config.get_value("screen", "key_mode", 0)), 0, 3)
