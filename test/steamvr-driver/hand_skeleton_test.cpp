@@ -69,5 +69,14 @@ int main() {
     assert(near(curls[0], 0.6f) && near(curls[1], 0.8f) && near(curls[4], 0.3f));
     curls_from_inputs(0, 0, 1u << 4, curls);
     assert(near(curls[0], 0.1f) && near(curls[1], 0.35f));
+    // Lost tracking keeps the last fingers however long it lasts; a controller
+    // in the hand (or no tracked hand yet) uses its buttons.
+    Hold hold;
+    assert(hold.next(false, false) == Hold::Estimated);
+    assert(hold.next(true, false) == Hold::Tracked);
+    for (int frame = 0; frame < 100000; ++frame) assert(hold.next(false, false) == Hold::Held);
+    assert(hold.next(false, true) == Hold::Estimated);
+    assert(hold.next(false, false) == Hold::Estimated); // Put down: buttons until the hand is seen.
+    assert(hold.next(true, false) == Hold::Tracked && hold.next(false, false) == Hold::Held);
     std::puts("hand_skeleton_test passed");
 }

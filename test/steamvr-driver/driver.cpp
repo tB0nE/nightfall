@@ -10,6 +10,8 @@
 #include <stdexcept>
 #include <string>
 #include <atomic>
+#include <algorithm>
+#include <cstdio>
 #include "bootstrap.h"
 #include "hand_skeleton.h"
 
@@ -74,6 +76,7 @@ class Device:public vr::ITrackedDeviceServerDriver,public vr::IVRDisplayComponen
     vr::VRInputComponentHandle_t trigger=0,squeeze=0,stick[2]{},buttons[9]{},vibration=0,skeleton=0;
     vr::DriverPose_t pose{};
     std::unique_ptr<DirectCapture> capture;
+    meteor_skeleton::Hold hold;unsigned sources[3]{};int64_t next_report=0;
 public:
     explicit Device(int role):hand(role) {if(hand<0 && direct_mode)capture=std::make_unique<DirectCapture>();}
     void poll_stop() {if(capture)capture->poll_stop();}
@@ -155,7 +158,7 @@ public:
             auto raw=meteor_geometry::touch_raw_from_grip(meteor_geometry::matrix(p),unsigned(hand));
             meteor_geometry::pose(raw,p);
         }
-        if(skeleton && valid)update_skeleton(grip,p,values,(flags&4)?pressed:0);
+        if(skeleton && valid)update_skeleton(grip,p,values,(flags&4)?pressed:0,(flags&8)!=0);
         pose=make_pose(p,valid);
         vr::VRServerDriverHost()->TrackedDevicePoseUpdated(index,pose,sizeof(pose));
         if(hand>=0) {
@@ -167,17 +170,34 @@ public:
             input->UpdateBooleanComponent(buttons[8],active && values[1]>.55f,0);
         }
     }
-    // Joints from the headset when it tracks this hand, otherwise a hand
-    // posed from the controller's buttons. raw is this controller's pose.
-    void update_skeleton(const float grip[7],const float raw[7],const float values[4],uint32_t pressed) {
+    // Joints from the headset when it tracks this hand, the last tracked fingers
+    // while it doesn't, and fingers from the buttons with a controller in the
+    // hand (hand_skeleton.h's Hold). raw is this controller's pose.
+    void update_skeleton(const float grip[7],const float raw[7],const float values[4],uint32_t pressed,bool controller_in_hand) {
         float joints[METEOR_HAND_JOINTS*7];uint32_t hand_flags=0;uint64_t stamp=0;
-        bool tracked=!synthetic && tracking->hand && tracking->hand(unsigned(hand),now_ns(),joints,&hand_flags,&stamp) && (hand_flags&1);
-        if(!tracked) {
-            float curls[5];meteor_skeleton::curls_from_inputs(values[0],values[1],pressed,curls);
-            meteor_skeleton::estimated_joints(grip,unsigned(hand),curls,joints);
-        }
+        const int64_t now=now_ns();
+        bool tracked=!synthetic && tracking->hand && tracking->hand(unsigned(hand),now,joints,&hand_flags,&stamp) && (hand_flags&1);
+        const auto source=hold.next(tracked,controller_in_hand);
+        ++sources[source];
         meteor_skeleton::Pose bones[meteor_skeleton::BONES];
-        meteor_skeleton::bones_from_joints(joints,meteor_skeleton::pose_of(raw),unsigned(hand),bones);
+        if(source==meteor_skeleton::Hold::Held)std::copy(hold.bones,hold.bones+meteor_skeleton::BONES,bones);
+        else {
+            if(!tracked) {
+                float curls[5];meteor_skeleton::curls_from_inputs(values[0],values[1],pressed,curls);
+                meteor_skeleton::estimated_joints(grip,unsigned(hand),curls,joints);
+            }
+            meteor_skeleton::bones_from_joints(joints,meteor_skeleton::pose_of(raw),unsigned(hand),bones);
+            if(tracked)std::copy(bones,bones+meteor_skeleton::BONES,hold.bones);
+        }
+        // How often fingers come from the headset, a held pose or the buttons.
+        if(now>=next_report) {
+            if(next_report) {
+                char line[128];std::snprintf(line,sizeof(line),"METEOR_STEAMVR %s hand: %u tracked, %u held, %u from buttons",
+                    hand==0?"left":"right",sources[0],sources[1],sources[2]);
+                vr::VRDriverLog()->Log(line);
+            }
+            sources[0]=sources[1]=sources[2]=0;next_report=now+10000000000LL;
+        }
         vr::VRBoneTransform_t out[meteor_skeleton::BONES];
         for(int i=0;i<meteor_skeleton::BONES;++i) {
             out[i].position={{bones[i].p.x,bones[i].p.y,bones[i].p.z,1}};

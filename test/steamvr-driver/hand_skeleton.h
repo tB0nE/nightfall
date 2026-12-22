@@ -130,4 +130,21 @@ inline void curls_from_inputs(float trigger, float squeeze, uint32_t buttons, fl
     out[1] = std::max(trigger, (buttons & (1u << 4)) ? 0.35f : 0.f);
     out[2] = out[3] = out[4] = squeeze;
 }
+
+// The headset sends a hand's joints only when all 26 are valid, and Quest hand
+// tracking drops them now and then: a joint it isn't sure of, or the hand out
+// of the cameras' view. Keep the last tracked bones (relative to the
+// controller, so the hand still moves) until new ones come. Only a controller
+// in the hand poses the fingers from its buttons: a real Touch controller
+// reports its stick (controller flags bit 3), a hand acting as one never does.
+struct Hold {
+    enum Source { Tracked, Held, Estimated };
+    Pose bones[BONES]{};
+    bool has_bones = false;
+    Source next(bool tracked, bool controller_in_hand) {
+        if (tracked) { has_bones = true; return Tracked; }
+        if (controller_in_hand) { has_bones = false; return Estimated; }
+        return has_bones ? Held : Estimated;
+    }
+};
 } // namespace meteor_skeleton

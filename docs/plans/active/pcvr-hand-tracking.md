@@ -152,3 +152,24 @@ it does with WiVRn.
   Left for later: when tracking fails at start, `simulated_hmd_create`
   returns NULL and `simulated_open_system_impl` dereferences it, so
   monado-service crashes and the game waits instead of failing quickly.
+- 2026-12-22: stage B tried in VRChat on Windows (launched from Steam in the
+  desktop stream), APK `0.9.2-dev+a1d95125`:
+  - First, VRChat started in desktop mode every time. Meteor now sends
+    `METEOR_XR_HAND_JOINTS` in the SteamVR bootstrap settings, and the driver's
+    allow-list (`bootstrap.h`) refused the whole session over the unknown key,
+    so SteamVR found no headset. Fixed; `driver_accepts_every_key_meteor_sends`
+    in `xr_steamvr_windows.rs` checks Meteor's keys against the driver's list.
+  - A runtime staged before stage B lacks `meteor_tracking_hand_v1` in
+    `meteor-windows-tracking.dll` ("Missing Meteor tracking export"). The
+    installer rebuilds it; hand-updated installs need it copied too.
+  - Then fingers followed the hands, but snapped to the open button pose
+    whenever the headset sent no joints (it sends a hand only when all 26 are
+    valid; out of view, or one joint unsure). The driver now keeps the last
+    tracked fingers until new ones come (`Hold` in `hand_skeleton.h`) and
+    poses them from buttons only with a controller in the hand (its stick
+    reports; a hand acting as a controller never does). It logs per hand every
+    10 s how many frames were tracked, held or from buttons; both hands were
+    tracked in nearly every frame.
+  - A flat hand with fingers together still shows spread fingers. Joints were
+    tracked throughout, so this is VRChat's Hand Open gesture or the avatar's
+    animation for it (VRChat may not show splay from SteamVR); accepted.
