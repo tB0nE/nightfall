@@ -563,6 +563,16 @@ func _refresh_key_alias(alias_id: String, host_id: String, key: String) -> void:
 var stream_host_address: String = ""
 
 # "USB Link", "Wi-Fi", "Ethernet", or "Network" when the platform can't tell.
+## The address the status line shows: the one the stream actually uses
+## (`streaming`), not what's typed in the address field (`typed`); "USB Link"
+## for the cable's link-local address.
+static func status_address(streaming: String, typed: String) -> String:
+	if streaming.to_lower().begins_with("fe80:"):
+		return "USB Link"
+	if not streaming.is_empty():
+		return streaming
+	return typed if not typed.is_empty() else "?"
+
 func connection_label() -> String:
 	if stream_host_address.to_lower().begins_with("fe80:"):
 		return "USB Link"
@@ -620,7 +630,7 @@ func _on_v2_launch_response(response: Dictionary):
 			main.restore_after_failed_connect("Pairing required for this host")
 			for h in _b().get_hosts():
 				if h.get("id") == _current_host_id:
-					var address := WelcomeScreen.pair_address(h.get("localaddress", ""), int(h.get("http_port", main.DEFAULT_PAIR_PORT)))
+					var address := WelcomeScreen.pair_address(repair_address(h, main.settings_controller.usb_link_up()), int(h.get("http_port", main.DEFAULT_PAIR_PORT)))
 					main._log("[PAIR] Host rejected the client certificate; starting pairing without clearing saved hosts")
 					main.welcome_screen.start_pair(address)
 					return
@@ -1042,6 +1052,15 @@ func on_pair_pressed():
 			return
 		main.welcome_screen.show_pin_when_needed(str(pin))
 
+## Where to pair again with a saved host that rejected the saved pairing:
+## over the cable while USB Link is up and the host was found there (the
+## network may be off), otherwise its network address.
+static func repair_address(host: Dictionary, usb_link_up: bool) -> String:
+	var usb := str(host.get("usb_address", ""))
+	if usb_link_up and not usb.is_empty():
+		return usb
+	return str(host.get("localaddress", ""))
+
 # USB Link is IPv6 link-local only. Sunshine and Vibepollo listen on IPv4
 # unless address_family = both, so they refuse it; on Windows the USB network
 # is often a Public network the host's firewall rule doesn't cover, so the
@@ -1289,7 +1308,7 @@ func update_stats():
 			resize_stream_viewport(vw, vh)
 	var hw = _b().get_decode_mode()
 	var ip = main.get_node("%IPInput").text
-	var ip_display = ip if not ip.is_empty() else "?"
+	var ip_display = status_address(stream_host_address, ip)
 	var dropped = _b().get_frames_dropped()
 	var network_latency_ms = _b().get_network_latency_ms()
 	var bitrate_mbps = bitrate / 1000.0

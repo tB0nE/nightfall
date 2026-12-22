@@ -62,20 +62,38 @@ static func zone_address(ip: String) -> String:
 
 ## GET through nightfall-stream's HttpRequester; the body, or "" on failure.
 static func _native_get(owner: Node, url: String) -> String:
-	if not ClassDB.class_exists("HttpRequester"):
+	var reply: Dictionary = await _native_request(owner, url, "GET", PackedByteArray(), {}, PROBE_TIMEOUT_SEC)
+	if reply.code != 200:
 		return ""
+	return PackedByteArray(reply.body).get_string_from_utf8()
+
+## A request through nightfall-stream's HttpRequester, which (unlike Godot's
+## HTTPRequest) reaches a zoned link-local address. {code, body}; code 0 when
+## it failed or timed out.
+static func _native_request(owner: Node, url: String, method: String, body: PackedByteArray,
+		headers: Dictionary, timeout_sec: float) -> Dictionary:
+	if not ClassDB.class_exists("HttpRequester"):
+		return {"code": 0, "body": PackedByteArray()}
 	var state := {"done": false, "code": 0, "body": PackedByteArray()}
 	var requester = ClassDB.instantiate("HttpRequester")
-	requester.request(url, "GET", PackedByteArray(), {}, {}, func(code: int, body: PackedByteArray, _headers, _error) -> void:
+	requester.request(url, method, body, headers, {}, func(code: int, reply: PackedByteArray, _headers, _error) -> void:
 		state["code"] = code
-		state["body"] = body
-		state["done"] = true, int(PROBE_TIMEOUT_SEC * 1000))
-	var give_up := Time.get_ticks_msec() + int(PROBE_TIMEOUT_SEC * 1000) + 500
+		state["body"] = reply
+		state["done"] = true, int(timeout_sec * 1000))
+	var give_up := Time.get_ticks_msec() + int(timeout_sec * 1000) + 500
 	while not state["done"] and Time.get_ticks_msec() < give_up:
 		await owner.get_tree().process_frame
-	if not state["done"] or state["code"] != 200:
-		return ""
-	return PackedByteArray(state["body"]).get_string_from_utf8()
+	if not state["done"]:
+		return {"code": 0, "body": PackedByteArray()}
+	return {"code": int(state["code"]), "body": state["body"]}
+
+## "http://host:port/path", with an IPv6 host in brackets and a link-local
+## one with its USB Link zone (escaped as %25).
+static func url_for(host: String, port: int, path: String) -> String:
+	var address := zone_address(host).replace("%", "%25") if is_link_local(host) else host
+	if ":" in address:
+		address = "[%s]" % address
+	return "http://%s:%d%s" % [address, port, path]
 
 static func parse_info(body: String, sunshine_https_port: int) -> Dictionary:
 	# Something else may answer on the port; JSON.parse_string() would log an error.
@@ -212,8 +230,19 @@ static func virtual_display_info(info: Dictionary) -> Dictionary:
 ## count is 0 through the advertised maximum. Calls back with true on success.
 static func post_virtual(owner: Node, host: String, sunshine_https_port: int, count: int, callback: Callable) -> void:
 	var port := discovery_port(sunshine_https_port)
-	var url := "http://%s:%d/meteor/virtual" % [host, port]
+	var url := url_for(host, port, "/meteor/virtual")
 	var body := JSON.stringify({"count": count})
+	if is_link_local(host):
+		# Over USB Link: Godot's HTTPRequest can't reach a zoned address.
+		var native: Dictionary = await _native_request(owner, url, "POST", body.to_utf8_buffer(),
+			{"Content-Type": "application/json"}, 6.0)
+		var native_reply := {}
+		if native.code in [200, 202]:
+			var parsed_native = JSON.parse_string(PackedByteArray(native.body).get_string_from_utf8())
+			if parsed_native is Dictionary:
+				native_reply = parsed_native
+		callback.call(native.code in [200, 202], native_reply)
+		return
 	var request := HTTPRequest.new()
 	request.timeout = 6.0
 	owner.add_child(request)
@@ -267,10 +296,16 @@ static func local_audio_play_mode(output: String) -> int:
 	return 0 if output == "headset" else 1
 
 static func host_status(owner: Node, host: String, sunshine_https_port: int) -> Dictionary:
+	var url := url_for(host, discovery_port(sunshine_https_port), "/meteor/host-status")
+	if is_link_local(host):
+		# Over USB Link: Godot's HTTPRequest can't reach a zoned address.
+		var native: Dictionary = await _native_request(owner, url, "GET", PackedByteArray(), {}, 1.0)
+		if native.code != 200: return {}
+		var parsed = JSON.parse_string(PackedByteArray(native.body).get_string_from_utf8())
+		return parsed if parsed is Dictionary else {}
 	var request := HTTPRequest.new()
 	request.timeout = 1.0
 	owner.add_child(request)
-	var url := "http://%s:%d/meteor/host-status" % [host, discovery_port(sunshine_https_port)]
 	if request.request(url) != OK:
 		request.queue_free()
 		return {}

@@ -1981,14 +1981,25 @@ func _learn_usb_addresses() -> void:
 			if result.get("status", "") != "online":
 				# Seen on the cable (its mDNS reached us) but its web server
 				# doesn't answer there.
-				main._log("[USB] %s advertises on USB Link but doesn't answer there" % ip)
-				_show_usb_link_problem(USB_LINK_NO_ANSWER)
+				_usb_host_silent(ip, int(usb_host.get("port", main.DEFAULT_PAIR_PORT)))
 				return
 			var host_id := usb_host_to_update(main.stream_backend.get_hosts(), ip, str(result.get("uniqueid", "")))
 			if host_id >= 0:
 				config.update_host(host_id, {"usb_address": ip})
 				main._log("[USB] Learned USB Link address %s for host %d" % [ip, host_id])
 				main.ui_controller.show_temporary_status("USB Link: PC found on the cable", 3.0))
+
+# A host that doesn't answer on the cable (listening on IPv4 only) still
+# streams there through Meteor, whose proxy listens on IPv6: only warn when
+# Meteor isn't there either. Pairing over the cable still needs the host on
+# IPv6, and says so if it fails (StreamManager.pair_failure_message).
+func _usb_host_silent(ip: String, http_port: int) -> void:
+	var meteor: Dictionary = await MeteorClient.probe(main, ip, http_port - 5)
+	if not meteor.is_empty():
+		main._log("[USB] %s: the host doesn't answer on USB Link, but Meteor does; streaming through Meteor" % ip)
+		return
+	main._log("[USB] %s advertises on USB Link but doesn't answer there" % ip)
+	_show_usb_link_problem(USB_LINK_NO_ANSWER)
 
 const USB_LINK_FIX := "The host must listen on IPv6: set address_family = both in its config and restart it. On Windows, also allow the host through the firewall on Public networks."
 const USB_LINK_NO_PC := "USB Link is up, but no PC was found on the cable. " + USB_LINK_FIX
@@ -1999,6 +2010,13 @@ func _show_usb_link_problem(text: String) -> void:
 	main.ui_controller.set_status(text)
 	if main.welcome_screen:
 		main.welcome_screen.show_notice(text)
+
+## Whether USB Link is on and its network is up.
+func usb_link_up() -> bool:
+	if not main.settings.usb_link_enabled:
+		return false
+	var bridge = _usb_link_bridge()
+	return bridge != null and bridge.is_up()
 
 ## What to add to a failed connection when USB Link is up but `host` was never
 ## found on the cable, so the attempt went over a network that may be off.
