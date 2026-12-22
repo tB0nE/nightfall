@@ -461,6 +461,11 @@ public class DepthEstimator {
     private volatile int gpuPriority = GPU_PRIORITY_STREAM;
     private volatile int gpuApi = 0; // 0=Qualcomm OpenCL, 1=LiteRT OpenGL
     private volatile boolean gpuReconfigurePending = false;
+    // Each change that holds frames back (gpuReconfigurePending) takes the
+    // next number; only the task of the newest one lets frames through again.
+    // Checking the target model instead left frames held for good when AI 3D
+    // went off and back on before the off's task finished (2026-12-22).
+    private int gpuHoldGeneration = 0;
 
     private static final class PendingFrame {
         final byte[] pixels;
@@ -866,6 +871,7 @@ public class DepthEstimator {
                 return;
             }
             gpuReconfigurePending = true;
+            gpuHoldGeneration++;
             // Stop producers from scheduling more work against the old
             // delegate. Any already-running job completes before the reset
             // task because the executor has only one worker.
@@ -873,6 +879,8 @@ public class DepthEstimator {
             latestGpuFrame.set(null);
             nextDispatchNs = 0;
         }
+        final int priorityHold;
+        synchronized (this) { priorityHold = gpuHoldGeneration; }
 
         executor.execute(() -> {
             synchronized (DepthEstimator.this) {
@@ -893,7 +901,7 @@ public class DepthEstimator {
                 smoothedDepthFloat = null;
                 rangeValid = false;
                 lastPostProcessTimeNs = 0;
-                gpuReconfigurePending = false;
+                if (gpuHoldGeneration == priorityHold) gpuReconfigurePending = false;
                 Log.i(TAG, "GPU priority changed to " + gpuPriorityName(selected)
                         + "; delegate will reload on the next AI-3D frame");
             }
@@ -910,11 +918,14 @@ public class DepthEstimator {
             if (gpuApi == api) return;
             gpuApi = api;
             gpuReconfigurePending = true;
+            gpuHoldGeneration++;
             activeGpuVariant = null;
             latestGpuFrame.set(null);
             latestDepthMap.set(null);
             nextDispatchNs = 0;
         }
+        final int apiHold;
+        synchronized (this) { apiHold = gpuHoldGeneration; }
         // All interpreter/delegate operations remain on the one inference
         // thread. A queued inference finishes before this reset executes.
         executor.execute(() -> {
@@ -930,7 +941,7 @@ public class DepthEstimator {
                 rangeValid = false;
                 lastPostProcessTimeNs = 0;
                 telemetryWindowStartNs = 0;
-                gpuReconfigurePending = false;
+                if (gpuHoldGeneration == apiHold) gpuReconfigurePending = false;
                 Log.i(TAG, "Depth GPU API switched in-app to " + (gpuApi == 0 ? "OpenCL" : "OpenGL"));
             }
         });
@@ -1100,7 +1111,9 @@ public class DepthEstimator {
                 // submitFrame() rejects new work while the executor drains,
                 // closes the old delegate, and lets OpenCL retire resources.
                 gpuReconfigurePending = true;
+                gpuHoldGeneration++;
             }
+            final int switchHold = gpuHoldGeneration;
             latestGpuFrame.set(null);
             nextDispatchNs = 0;
             smoothedDepthFloat = null;
@@ -1147,12 +1160,13 @@ public class DepthEstimator {
                     sleepForGpuSwitch(GPU_MODEL_SWITCH_POST_CLOSE_MS);
                     synchronized (DepthEstimator.this) {
                         // A newer model/API/priority change may have queued
-                        // another transition. Only its final target can
-                        // reopen frame submission.
-                        if (activeGpuVariant == targetVariant) {
+                        // another transition; only the newest reopens frame
+                        // submission. A switch back to a GPU model doesn't
+                        // queue one (nothing to close), so this one must.
+                        if (gpuHoldGeneration == switchHold) {
                             gpuReconfigurePending = false;
                             Log.i(TAG, "GPU model switch quiescence complete: "
-                                    + targetVariant.label + " (" + processMemorySummary() + ")");
+                                    + (targetVariant != null ? targetVariant.label : "CPU model") + " (" + processMemorySummary() + ")");
                         }
                     }
                 });

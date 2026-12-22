@@ -6,8 +6,12 @@ XR and WiVRn + WayVR while preparing a comparison table for Reddit.
 Ordered from easiest to hardest. Rough estimates for one developer, testing
 included.
 
-1. **Virtual surround sound** (about 1–3 days). In progress:
-   `feat/virtual-surround`.
+1. **Virtual surround sound** (about 1–3 days). Merged into `release/0.9.3`.
+   Listened to on the headset 2026-12-22 with `tools/surround_test.py` (a
+   window on the Linux PC that plays a spoken name and noise on one speaker
+   at a time, through the host's 5.1/7.1 output): "seems alright".
+   The tool plays through `pw-play`: `paplay` folded raw 5.1/7.1 into front
+   left/right, and WirePlumber reapplies a saved per-app volume.
    - Nightfall already decodes 5.1 from the host but mixed it to plain stereo
      (`addons/nightfall-stream/src/audio/audio_renderer.cpp`), and always asked
      the host for stereo.
