@@ -33,18 +33,21 @@ from GitHub.
 
 ## Latest release
 
-[**v0.9.2**](https://github.com/tB0nE/nightfall/releases/tag/v0.9.2) adds
-Balanced Pacing for smoother video, automatic recovery from frozen pictures,
-a pin to keep your desktop in place during PC VR games, TensorRT depth on every
-NVIDIA RTX GPU on Windows, a first-run guide to setting up your PC, and fixes
-for Steam Frame. Install matching Nightfall and Meteor versions.
+[**v0.9.3**](https://github.com/tB0nE/nightfall/releases/tag/v0.9.3) adds
+3D rooms (the built-in Red Room cinema, downloadable rooms and your own),
+virtual 5.1/7.1 surround, hand and finger tracking in PC VR, a Low Latency
+frame pacing mode, and pairing over USB Link. Install matching Nightfall and
+Meteor versions.
 
 ## Features
 
 - **PCVR** - launch PC VR games from the headset through Nightfall Meteor
   (SteamVR on Windows, Monado/xrizer on Linux) and return to your desktop when
   you finish. The wristwatch keeps your desktop within reach during a VR
-  session.
+  session. Put the controllers down and your hands take over: pinch to use the
+  trigger and grip, with finger tracking in games such as VRChat on Windows
+  (experimental on Linux). Hand tracking also works in Nightfall's own menus
+  on supported Meta Quest headsets.
 - **Screens and tabs** - combine physical monitors, virtual monitors and
   browsers across up to four visible screens. Drag tabs between screens or out
   into a screen of their own. Each screen can be placed, curved and resized;
@@ -82,14 +85,16 @@ for Steam Frame. Install matching Nightfall and Meteor versions.
 - **Flexible stream configuration** - 720p through 4K presets, including 4:3
   and 21:9, auto or manual bitrate, and stream rates from 30 to 207 FPS where
   supported by the host, headset, and OpenXR runtime.
+- **Frame pacing** - Off, Low Latency (the default) and Balanced modes even
+  out frames that arrive close to the headset's refresh, for smoother video.
+- **Virtual surround** - set 5.1 or 7.1 and the PC's sound plays from speakers
+  placed around the screen, which stay put when you turn your head.
 - **Controller mapping** - PAD-HAND and PAD-ABXY gamepad layouts, plus a KBM
   mode that maps Quest controls to mouse and keyboard input.
 - **VR-native display controls** - reposition, resize, curve, and recenter
   each screen, with an independently controlled bezel.
 - **Virtual keyboard and trackpad** - type and control a relative mouse from a
   floating VR panel.
-- **Hand tracking** - navigate and interact without controllers on supported
-  Meta Quest headsets.
 - **HDR streaming** - HDR10/PQ and HLG streams are tonemapped by the native
   renderer on Quest.
 - **PyroWave** - a very low-latency codec for high bitrates on a fast local
@@ -131,7 +136,6 @@ visible while you work.
 - More built-in environments
 - Steam Frame hardware testing and broader client support
 - Refine screen management, layout persistence and browser text selection
-- Hand and finger tracking in PC VR games
 - Improve hand tracking in Nightfall's own menus and screens
 
 ## What runs where
@@ -240,6 +244,8 @@ Default Quest shortcuts (right primary controller):
 | A | Toggle keyboard |
 | Right thumbstick click | Toggle SBS off/on using the last selected Stretch or Crop mode |
 | Both thumbstick clicks | Toggle controller mapping |
+| Right thumbstick left/right (in a 3D room) | Turn the room around you |
+| Hold left menu button | Reset the workspace in front of you |
 | Grab bar / corner handles | Move / resize the screen |
 
 The [controls guide](docs/guides/controls.md) covers gamepad layouts, alternate
