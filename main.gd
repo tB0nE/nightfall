@@ -1303,6 +1303,7 @@ func _on_stream_started():
 	if controller_mapper: controller_mapper.announce_on_stream_start()
 	settings_controller.apply_audio_boost()
 	stream_manager.watch_audio_output()
+	stream_manager.notify_outdated_meteor()
 	if not comp.in_use:
 		stream_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	welcome_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
