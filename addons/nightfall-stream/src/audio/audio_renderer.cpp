@@ -157,7 +157,9 @@ void AudioRenderer::decode_and_play_sample(const char *sample_data, int sample_l
     if (channels_ == 2) {
         memcpy(stereo_buf, pcm_ptr, (size_t)out_frames * 2 * sizeof(float));
     } else if (channels_ > 2) {
-        surround_.process(pcm_ptr, out_frames, stereo_buf);
+        // The surround mix boosts and limits in one step.
+        surround_.process(pcm_ptr, out_frames, stereo_buf, volume_gain_.load(std::memory_order_relaxed));
+        boosted = false;
     } else {
         for (int i = 0; i < out_frames; i++) {
             stereo_buf[i * 2] = pcm_ptr[i];

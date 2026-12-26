@@ -53,7 +53,10 @@ public:
     }
 
     // in: frames of interleaved channels; out: frames of interleaved stereo.
-    void process(const float *in, int frames, float *out) {
+    // gain is the user's volume boost (linear). It goes in before the one soft
+    // limiter here: limiting first and boosting after would squash loud
+    // passages twice and crackle at high boost.
+    void process(const float *in, int frames, float *out, float gain = 1.f) {
         if (!channels_ || frames <= 0) return;
         const float turn = screen_azimuth_.load(std::memory_order_relaxed);
         for (int c = 0; c < channels_; ++c) {
@@ -87,8 +90,8 @@ public:
                 }
             }
             write_ = (write_ + 1) % HISTORY;
-            out[i * 2] = soft_limit(sum[0] * OUTPUT_GAIN);
-            out[i * 2 + 1] = soft_limit(sum[1] * OUTPUT_GAIN);
+            out[i * 2] = soft_limit(sum[0] * OUTPUT_GAIN * gain);
+            out[i * 2 + 1] = soft_limit(sum[1] * OUTPUT_GAIN * gain);
         }
     }
 
@@ -157,11 +160,14 @@ private:
         const int i1 = (i0 - 1 + HISTORY) % HISTORY;
         return h[i0] * (1 - frac) + h[i1] * frac;
     }
+public:
+    // The same limiter as the stereo volume boost (audio_renderer.cpp).
     static float soft_limit(float s) {
         const float knee = 0.8f, mag = std::fabs(s);
         if (mag <= knee) return s;
         return std::copysign(knee + (1 - knee) * std::tanh((mag - knee) / (1 - knee)), s);
     }
+private:
 
     int channels_ = 0;
     float rate_ = 48000;
