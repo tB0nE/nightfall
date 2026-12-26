@@ -115,5 +115,36 @@ int main() {
     v.process(loud.data(), 480, stereo.data());
     for (float s : stereo) assert(std::isfinite(s));
 
+    // A boost goes in before the one limiter: a quiet signal comes out exactly
+    // boosted, and a loud one is limited once, not limited and then boosted
+    // into the limiter again.
+    {
+        VirtualSurround plain, boosted;
+        plain.configure(6, 48000);
+        boosted.configure(6, 48000);
+        const float gain = std::pow(10.f, 12.f / 20.f);
+        std::vector<float> quiet(480 * 6), a(480 * 2), b(480 * 2);
+        for (int i = 0; i < 480; ++i) quiet[size_t(i) * 6] = 0.01f * std::sin(2 * PI * 440.f * float(i) / 48000.f);
+        plain.process(quiet.data(), 480, a.data());
+        boosted.process(quiet.data(), 480, b.data(), gain);
+        for (int i = 0; i < 960; ++i) assert(std::fabs(b[size_t(i)] - a[size_t(i)] * gain) < 1e-5f);
+        // Loud, on every channel: the boost acts like louder input into the
+        // one limiter, never as a second limiter after it.
+        plain.configure(6, 48000);
+        boosted.configure(6, 48000);
+        std::vector<float> hot(480 * 6), louder(480 * 6);
+        for (int i = 0; i < 480; ++i)
+            for (int c = 0; c < 6; ++c) {
+                hot[size_t(i) * 6 + c] = 0.9f * std::sin(2 * PI * (220.f + 110.f * float(c)) * float(i) / 48000.f);
+                louder[size_t(i) * 6 + c] = hot[size_t(i) * 6 + c] * gain;
+            }
+        plain.process(louder.data(), 480, a.data());
+        boosted.process(hot.data(), 480, b.data(), gain);
+        for (int i = 0; i < 960; ++i) {
+            assert(std::fabs(b[size_t(i)] - a[size_t(i)]) < 1e-4f);
+            assert(std::isfinite(b[size_t(i)]) && std::fabs(b[size_t(i)]) <= 1.f);
+        }
+    }
+
     std::puts("virtual_surround_test passed");
 }
