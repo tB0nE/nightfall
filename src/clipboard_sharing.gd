@@ -28,15 +28,17 @@ func _read_local() -> Dictionary:
 		var bridge := _bridge()
 		var value = JSON.parse_string(str(bridge.browserClipboardRead())) if bridge != null else null
 		return value if value is Dictionary else {"ok":false}
-	var text := DisplayServer.clipboard_get()
+	var text: String = _desktop_clipboard().text
 	return {"ok":true,"text":text,"stamp":text,"local":text != _last_remote}
 
 func _write_local(text: String, expected: Variant) -> bool:
 	if OS.get_name() == "Android":
 		var bridge := _bridge()
 		return bridge != null and bridge.browserClipboardWrite(text,int(expected))
-	if DisplayServer.clipboard_get() != str(expected): return false
+	var current := _desktop_clipboard()
+	if current.text != str(expected): return false
 	DisplayServer.clipboard_set(text)
+	if current.bus != "": _klipper(current.bus, ["setClipboardContents","s",text])
 	_last_remote = text
 	return true
 
@@ -113,3 +115,73 @@ func _execute(operation: String, send: Callable, context: Array) -> void:
 		send.call()
 	else:
 		send.call() # Host-to-host paste: preserve its current clipboard.
+
+# Steam Frame: the SteamVR desktop is a nested KDE Plasma session with its own
+# D-Bus, while Nightfall runs on its own Xwayland display under gamescope, so
+# Godot's clipboard isn't shared with it. Use that session's Klipper when it
+# answers; otherwise Godot's clipboard as before.
+const KLIPPER_CALL := ["--json=short","--timeout=1","--","call","org.kde.klipper","/klipper","org.kde.klipper.klipper"]
+
+# busctl's output (stdout only), or "" on failure.
+static func _klipper(bus: String, args: Array) -> String:
+	var out: Array = []
+	var code := OS.execute("busctl", [bus] + KLIPPER_CALL + args, out)
+	return str(out[0]) if code == 0 and out.size() > 0 else ""
+
+const KDE_PROGRAMS := ["kwin_wayland","kwin_wayland_wr","kwin_x11","startplasma-way","plasmashell","klipper","kded6","kded5"]
+
+# The local clipboard and the bus it came from, looked up afresh on each use
+# (nothing cached): Klipper on DBUS_SESSION_BUS_ADDRESS of each of the
+# desktop's KDE processes in /proc first, the session bus last; Godot's
+# clipboard (bus "") when none answers or off Linux.
+static func _desktop_clipboard() -> Dictionary:
+	if OS.get_name() == "Linux" and FileAccess.file_exists("/usr/bin/busctl"):
+		var procs := []
+		for pid in DirAccess.get_directories_at("/proc"):
+			var name := read_proc("/proc/%s/comm" % pid).get_string_from_utf8().strip_edges() if pid.is_valid_int() else ""
+			if KDE_PROGRAMS.has(name): procs.append({"name":name,"bus":env_value(read_proc("/proc/%s/environ" % pid), "DBUS_SESSION_BUS_ADDRESS")})
+		for bus in klipper_buses(procs):
+			var reply := parse_klipper_reply(_klipper(bus, ["getClipboardContents"]))
+			if reply.ok: return {"bus":bus,"text":reply.text}
+	return {"bus":"","text":DisplayServer.clipboard_get()}
+
+static func klipper_buses(procs: Array) -> Array:
+	var buses := []
+	for p in procs:
+		if p.bus != "" and not buses.has("--address=" + p.bus): buses.append("--address=" + p.bus)
+	buses.append("--user")
+	return buses
+
+# Godot's FileAccess sees /proc files as 0 bytes long, so they are read in pieces.
+static func read_proc(path: String) -> PackedByteArray:
+	var data := PackedByteArray()
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null: return data
+	while data.size() < 1048576:
+		var piece := f.get_buffer(4096)
+		if piece.is_empty(): break
+		data.append_array(piece)
+	return data
+
+static func env_value(environ: PackedByteArray, key: String) -> String:
+	for entry in _split_nul(environ):
+		if entry.begins_with(key + "="): return entry.substr(key.length() + 1)
+	return ""
+
+static func _split_nul(data: PackedByteArray) -> PackedStringArray:
+	var parts := PackedStringArray()
+	var start := 0
+	for i in data.size() + 1:
+		if i == data.size() or data[i] == 0:
+			if i > start: parts.append(data.slice(start, i).get_string_from_utf8())
+			start = i + 1
+	return parts
+
+# busctl --json=short reply ({"type":"s","data":["text"]}): the first line that is JSON.
+static func parse_klipper_reply(reply: String) -> Dictionary:
+	for line in reply.split("\n", false):
+		if line.begins_with("{"):
+			var value = JSON.parse_string(line)
+			if value is Dictionary and value.get("data") is Array and value.data.size() > 0:
+				return {"ok":true,"text":str(value.data[0])}
+	return {"ok":false,"text":""}
